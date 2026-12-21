@@ -29,8 +29,8 @@
   h1{font-size:30px;text-transform:uppercase;line-height:1;margin:2px 0 20px;font-weight:700}
   .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
   .modesw{display:flex;gap:4px;background:var(--panel2);border-radius:11px;padding:4px;margin-bottom:14px}
-  .modesw button{flex:1;border-radius:8px;padding:11px 2px;font-size:12px;font-weight:700;
-    letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:transparent}
+  .modesw button{flex:1;border-radius:8px;padding:11px 1px;font-size:11px;font-weight:700;
+    letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:transparent}
   .modesw button.on{background:var(--text);color:var(--bg)}
   nav{display:flex;gap:4px;background:var(--panel);border-radius:10px;padding:4px;margin-bottom:20px}
   nav button{flex:1;border-radius:7px;padding:9px 2px;font-size:10px;font-weight:700;
@@ -130,6 +130,16 @@
     .grid5 button{background:var(--panel2);border:1px solid var(--line);border-radius:10px;
       padding:9px 2px;color:var(--muted);font-size:11px;line-height:1.25;text-align:center}
     .grid5 button.on{background:var(--mark);border-color:var(--mark);color:var(--bg)}
+  .wtval{font-family:var(--mono);font-size:42px;font-weight:700;text-align:center;line-height:1;margin:8px 0 4px}
+  .wtnudge{display:flex;gap:6px;margin-bottom:10px}
+  .wtnudge button{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+    padding:12px 0;font-family:var(--mono);font-size:14px;font-weight:700;color:var(--text)}
+  .spark{width:100%;height:78px;display:block}
+  .yesno{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .yesno button{border-radius:14px;padding:18px 8px;font-size:18px;font-weight:700;
+    text-transform:uppercase;letter-spacing:.08em;border:1px solid var(--line);
+    background:var(--panel2);color:var(--muted)}
+  .yesno button.on{background:var(--mark);border-color:var(--mark);color:var(--bg)}
 </style>
 </head>
 <body>
@@ -373,14 +383,17 @@ function bestDist(t){
   const d=S.log.filter(function(e){return e.type===t&&e.dist});
   return d.length?Math.max.apply(null,d.map(function(e){return e.dist})):0;
 }
-const DEF={log:[],tests:[],days:{},mig:17,race:RACE.date,
+const DEF={log:[],tests:[],days:{},weights:{},mig:17,race:RACE.date,
   targets:{pyramid:1,skills:0,gpush:0,gpull:0,dayB:0,dayC:0,swim:2,run:3,bike:1,brick:1,holds:7,custom:0,primer:0}};
 let S=JSON.parse(JSON.stringify(DEF));
 let view="today", planKey="pyramid", warmKey="easy", logTab="stats";
 let monthOff=0;   // 0 = current month, negative = past months
-let mode="training";          // "training" | "habits" \u2014 two products, one file
-let hview="today";            // habits-mode view, kept separate from `view`
-let hsheet=null;              // habits day sheet, separate from the training `sheet`
+let mode="training";          // "training" | "school" | "weight"
+let hview="today";            // school-mode view, kept separate from `view`
+let hsheet=null;              // school day sheet, separate from the training `sheet`
+let wview="today";            // weight-mode view
+let wsheet=null;              // weight day sheet
+let wDraft="";                // in-progress weight field
 let editTargets=false, draft=null, sheet=null, picker=null;
 
 function load(){
@@ -397,7 +410,8 @@ function load(){
       }
       S=Object.assign(JSON.parse(JSON.stringify(DEF)),d);
       S.targets=Object.assign({},DEF.targets,S.targets||{});
-      S.days=S.days||{};       // habit days \u2014 absent in every backup before v16
+      S.days=S.days||{};       // school days \u2014 absent in every backup before v16
+      S.weights=S.weights||{}; // daily weigh-ins \u2014 absent in every backup before v19
       if(!(d.mig>=8)){ // one-time restructure: solo legs, partner push/pull, skills day
         S.targets.pyramid=Math.max(3,S.targets.pyramid||0);
         S.targets.skills=2; S.targets.gpush=1; S.targets.gpull=1; S.targets.dayC=0;
@@ -497,7 +511,7 @@ function fmtPace(sec){
   const m=Math.floor(sec/60), ss=Math.round(sec%60);
   return m+":"+(ss<10?"0":"")+ss;
 }
-/* ------------------------------------------------- habits (v1: school only) */
+/* ------------------------------------------------- school (yes/no; old minutes kept) */
 function habitDay(dk){return S.days[dk]||{};}
 function setHabit(dk,k,v){
   const d=Object.assign({},S.days[dk]||{});
@@ -505,42 +519,60 @@ function setHabit(dk,k,v){
   if(Object.keys(d).length) S.days[dk]=d; else delete S.days[dk];
   save();
 }
-function schoolMin(dk){return habitDay(dk).schoolMin||0;}
-function habitStats(days){
-  const now=new Date(); let withSchool=0,total=0,subs=0;
+function schoolMinutesOf(d){
+  if(!d) return 0;
+  const mins=parseFloat(d.schoolMin);
+  if(isFinite(mins)) return mins;
+  const hrs=parseFloat(d.schoolHours!=null?d.schoolHours:d.hours);
+  if(isFinite(hrs)) return hrs*60;
+  return 0;
+}
+function schoolMin(dk){return schoolMinutesOf(habitDay(dk));}
+// Yes = an hour or more. Explicit schoolYes wins; otherwise old minutes/hours decide.
+function schoolYes(dk){
+  const d=habitDay(dk);
+  if(d.schoolYes===true) return true;
+  if(d.schoolYes===false) return false;
+  return schoolMinutesOf(d)>=60;
+}
+function setSchoolYes(dk,yes){
+  const d=Object.assign({},S.days[dk]||{});
+  d.schoolYes=!!yes;                 // keep schoolMin / submit if they were already stored
+  S.days[dk]=d;
+  save();
+}
+function schoolStats(days){
+  let withSchool=0;
   Object.keys(S.days).forEach(function(dk){
     if(daysAgo(dk)>=days||daysAgo(dk)<0) return;
-    const d=S.days[dk];
-    if(d.schoolMin>0){withSchool++;total+=d.schoolMin;}
-    if(d.submit) subs++;
+    if(schoolYes(dk)) withSchool++;
   });
-  return {withSchool:withSchool,total:total,subs:subs};
+  return {withSchool:withSchool};
 }
-/* ------------------------------------------------- habits: views */
-const SCHOOL_CHIPS=[0,25,90,180];
+/* ------------------------------------------------- school: views */
+function schoolToggle(dk){
+  const yes=schoolYes(dk);
+  return '<div class="yesno">'+
+    '<button class="'+(yes?"":"on")+'" onclick="tapSchoolYes(\''+dk+'\',false)">No</button>'+
+    '<button class="'+(yes?"on":"")+'" onclick="tapSchoolYes(\''+dk+'\',true)">Yes</button>'+
+    '</div>';
+}
 
 function hToday(){
-  const tk=todayKey(), d=habitDay(tk), st=habitStats(28);
+  const tk=todayKey(), st=schoolStats(28), yes=schoolYes(tk);
   let h='<div class="card"><div class="sec" style="color:var(--mark)">Today</div>'+
-    '<div class="note" style="font-family:var(--mono);margin-top:2px">'+tk+'</div>';
-  h+='<div class="lbl" style="margin:10px 0 8px">School minutes</div>'+
-     '<div class="grid4 numpad" id="schoolchips" style="margin-bottom:8px">'+
-     SCHOOL_CHIPS.map(function(v){
-       const on=(v===0)?(d.schoolMin===0&&"schoolMin" in d):(d.schoolMin===v);
-       return '<button class="'+(on?"on":"")+'" onclick="tapSchool('+v+')">'+v+'</button>';
-     }).join("")+'</div>'+
-     '<input class="inp" type="number" inputmode="numeric" placeholder="custom minutes" '+
-     'value="'+(d.schoolMin||"")+'" oninput="typeSchool(this.value)">';
-  h+='<button class="toggle '+(d.submit?"on":"")+'" onclick="tapSubmit()">'+
-     (d.submit?"\u2713 ":"")+'Submitted something</button>';
-  h+='</div>';
+    '<div class="note" style="font-family:var(--mono);margin-top:2px">'+tk+'</div>'+
+    '<div class="lbl" style="margin:12px 0 8px">School done? \u00b7 hour or more</div>'+
+    schoolToggle(tk)+
+    '<div class="note" style="margin-top:10px">'+(yes?"\u2713 Counted as a school day.":"One tap. Yes means an hour or more.")+'</div>'+
+    '</div>';
   h+='<div class="statgrid">'+
     '<div class="stat"><div class="v">'+st.withSchool+'</div><div class="l">Days, 28d</div></div>'+
-    '<div class="stat"><div class="v">'+(st.total?(st.total/60).toFixed(1)+"h":"\u2014")+'</div><div class="l">Total</div></div>'+
-    '<div class="stat"><div class="v">'+st.subs+'</div><div class="l">Submits</div></div>'+
+    '<div class="stat"><div class="v">'+(yes?"Yes":"No")+'</div><div class="l">Today</div></div>'+
+    '<div class="stat"><div class="v">'+schoolStats(7).withSchool+'</div><div class="l">Days, 7d</div></div>'+
     '</div>';
-  h+='<div class="card"><div class="note">School only for now. This calendar is separate from training on purpose \u2014 '+
-     'a day with ninety minutes of school and no workout is still a day that counts here.</div></div>';
+  h+='<div class="card"><div class="note">This calendar is separate from training on purpose \u2014 '+
+     'a school day with no workout still counts here. Yes means an hour or more of school.</div></div>';
   return h;
 }
 
@@ -549,11 +581,9 @@ function hMonth(){
   const anchor=new Date(now.getFullYear(), now.getMonth()+monthOff, 1);
   const Y=anchor.getFullYear(), M=anchor.getMonth();
   const first=new Date(Y,M,1).getDay(), days=new Date(Y,M+1,0).getDate(), tk=todayKey();
-  let dcount=0, mins=0, subs=0;
+  let dcount=0;
   for(let i=1;i<=days;i++){
-    const d=habitDay(keyOf(new Date(Y,M,i)));
-    if(d.schoolMin>0){dcount++;mins+=d.schoolMin;}
-    if(d.submit) subs++;
+    if(schoolYes(keyOf(new Date(Y,M,i)))) dcount++;
   }
   let h='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'+
     '<button onclick="shiftMonth(-1)" style="font-family:var(--mono);font-size:18px;color:var(--muted);padding:4px 12px">\u2039</button>'+
@@ -565,81 +595,261 @@ function hMonth(){
     '</div>';
   h+='<div class="statgrid">'+
     '<div class="stat"><div class="v">'+dcount+'</div><div class="l">School days</div></div>'+
-    '<div class="stat"><div class="v">'+(mins?(mins/60).toFixed(1)+"h":"\u2014")+'</div><div class="l">Total</div></div>'+
-    '<div class="stat"><div class="v">'+subs+'</div><div class="l">Submits</div></div>'+
+    '<div class="stat"><div class="v">'+days+'</div><div class="l">Days in month</div></div>'+
+    '<div class="stat"><div class="v">'+(days?Math.round(dcount/days*100):0)+'%</div><div class="l">Of month</div></div>'+
     '</div>';
   h+='<div class="grid7" style="margin-bottom:4px;text-align:center">'+
      ["S","M","T","W","T","F","S"].map(x=>'<span class="lbl">'+x+'</span>').join("")+'</div>';
   h+='<div class="grid7" style="margin-bottom:14px">';
   for(let i=0;i<first;i++) h+='<div></div>';
   for(let i=1;i<=days;i++){
-    const dt=new Date(Y,M,i), dk=keyOf(dt), d=habitDay(dk);
-    const isT=dk===tk, future=daysAgo(dk)<0, has=d.schoolMin>0;
-    // one mark only \u2014 size hints at 25 vs 90 vs 180, nothing more
-    const sz = !has?0 : d.schoolMin>=180?9 : d.schoolMin>=90?7 : 5;
+    const dt=new Date(Y,M,i), dk=keyOf(dt);
+    const isT=dk===tk, future=daysAgo(dk)<0, has=schoolYes(dk);
     h+='<button class="day" '+(future?'disabled':'onclick="openHSheet(\''+dk+'\')"')+
        ' style="background:'+(has?"var(--panel2)":"transparent")+
        ';border-color:'+(isT?"var(--text)":(has?"var(--line)":"transparent"))+
        ';color:var(--'+(has?"text":"dim")+');opacity:'+(future?.25:1)+'">'+
        '<div class="d">'+i+'</div>'+
        '<div style="height:9px;line-height:9px;margin-top:2px">'+
-       (has?'<span style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:var(--mark);display:inline-block"></span>':'')+
+       (has?'<span style="width:7px;height:7px;border-radius:50%;background:var(--mark);display:inline-block"></span>':'')+
        '</div></button>';
   }
   h+='</div>';
-  h+='<div class="card"><div class="note">Tap any past day to log or edit school for that day. '+
-     'No workout dots here \u2014 this calendar only knows about habits.</div></div>';
+  h+='<div class="card"><div class="note">Tap any past day to mark school yes or no. '+
+     'A filled day is a school day. Old minute logs stay stored; an hour or more still counts as yes.</div></div>';
   return h;
 }
 
 function hData(){
-  const st=habitStats(28);
+  const st=schoolStats(28);
   let h='<div class="card"><div class="sec" style="color:var(--mark)">Last 28 days</div>'+
-    '<div class="row"><span class="n">Days with school</span><span class="v">'+st.withSchool+'</span></div>'+
-    '<div class="row"><span class="n">Total minutes</span><span class="v">'+st.total+'</span></div>'+
-    '<div class="row"><span class="n">Submits</span><span class="v">'+st.subs+'</span></div>'+
+    '<div class="row"><span class="n">School days</span><span class="v">'+st.withSchool+'</span></div>'+
+    '<div class="row"><span class="n">Days without school</span><span class="v">'+(28-st.withSchool)+'</span></div>'+
     '</div>';
   return h;
 }
 
-/* ------------------------------------------------- habits: day sheet */
+/* ------------------------------------------------- school: day sheet */
 function openHSheet(dk){hsheet={dateKey:dk};render();}
 function closeHSheet(){hsheet=null;render();}
-function tapSchool(v){
-  const dk=hsheet?hsheet.dateKey:todayKey();
-  setHabit(dk,"schoolMin",habitDay(dk).schoolMin===v?null:v); render();
-}
-function typeSchool(v){
-  const dk=hsheet?hsheet.dateKey:todayKey();
-  const n=parseInt(v,10);
-  setHabit(dk,"schoolMin",(isNaN(n)||n<0)?null:Math.min(1440,n));
-  const box=document.getElementById(hsheet?"schoolchips_s":"schoolchips");
-  if(box) Array.prototype.forEach.call(box.children,function(b){
-    b.className=(parseInt(b.textContent,10)===habitDay(dk).schoolMin)?"on":"";
-  });
-}
-function tapSubmit(){
-  const dk=hsheet?hsheet.dateKey:todayKey();
-  setHabit(dk,"submit",!habitDay(dk).submit); render();
+function tapSchoolYes(dk,yes){
+  setSchoolYes(dk,yes); render();
 }
 function hSheet(){
-  const dk=hsheet.dateKey, d=habitDay(dk);
+  const dk=hsheet.dateKey, yes=schoolYes(dk);
   let h='<div class="sheetbg" onclick="closeHSheet()"><div class="sheet" onclick="event.stopPropagation()">'+
     '<div style="display:flex;justify-content:space-between;align-items:center">'+
     '<h2 style="color:var(--mark)">School</h2>'+
     '<button onclick="closeHSheet()" style="font-family:var(--mono);font-size:13px;color:var(--dim)">close</button></div>'+
     '<div class="note" style="font-family:var(--mono);margin:4px 0 16px">'+dk+'</div>'+
-    '<div class="lbl" style="margin:10px 0 8px">School minutes</div>'+
-    '<div class="grid4 numpad" id="schoolchips_s" style="margin-bottom:8px">'+
-    SCHOOL_CHIPS.map(function(v){
-      const on=(v===0)?(d.schoolMin===0&&"schoolMin" in d):(d.schoolMin===v);
-      return '<button class="'+(on?"on":"")+'" onclick="tapSchool('+v+')">'+v+'</button>';
-    }).join("")+'</div>'+
-    '<input class="inp" type="number" inputmode="numeric" placeholder="custom minutes" '+
-    'value="'+(d.schoolMin||"")+'" oninput="typeSchool(this.value)">'+
-    '<button class="toggle '+(d.submit?"on":"")+'" onclick="tapSubmit()">'+
-    (d.submit?"\u2713 ":"")+'Submitted something</button>'+
+    '<div class="lbl" style="margin:10px 0 8px">School done? \u00b7 hour or more</div>'+
+    schoolToggle(dk)+
+    '<div class="note" style="margin-top:10px">'+(yes?"\u2713 Counted as a school day.":"Yes means an hour or more of school.")+'</div>'+
     '<button class="ghost" onclick="closeHSheet()">Done</button>'+
+    '</div></div>';
+  return h;
+}
+
+/* ------------------------------------------------- weight */
+function parseLb(v){
+  const n=parseFloat(String(v==null?"":v).replace(",","."));
+  if(!isFinite(n)||n<=0||n>500) return null;
+  return Math.round(n*10)/10;
+}
+function fmtLb(n){return (Math.round(n*10)/10).toFixed(1);}
+function weightOn(dk){
+  const n=S.weights&&S.weights[dk];
+  return (typeof n==="number"&&isFinite(n))?n:null;
+}
+function weightKeys(){
+  return Object.keys(S.weights||{}).filter(function(dk){return weightOn(dk)!=null;})
+    .sort(function(a,b){return a<b?1:a>b?-1:0;});
+}
+function lastWeight(){
+  const keys=weightKeys();
+  return keys.length?weightOn(keys[0]):null;
+}
+function setWeight(dk,lb){
+  S.weights=S.weights||{};
+  if(lb==null) delete S.weights[dk]; else S.weights[dk]=lb;
+  save();
+}
+function defaultWeightDraft(dk){
+  const cur=weightOn(dk);
+  if(cur!=null) return fmtLb(cur);
+  const last=lastWeight();
+  return last!=null?fmtLb(last):"155.0";
+}
+function sparkline(points){
+  if(points.length<2) return "";
+  const w=320,h=78,pad=8;
+  const ys=points.map(function(p){return p.lb;});
+  const rawMin=Math.min.apply(null,ys), rawMax=Math.max.apply(null,ys);
+  let min=rawMin, max=rawMax;
+  if(max-min<1){min-=0.5;max+=0.5;}
+  const span=max-min;
+  const coords=points.map(function(p,i){
+    const x=pad+(points.length===1?0:i*(w-pad*2)/(points.length-1));
+    const y=pad+(1-(p.lb-min)/span)*(h-pad*2);
+    return x.toFixed(1)+","+y.toFixed(1);
+  });
+  return '<svg class="spark" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-hidden="true">'+
+    '<polyline fill="none" stroke="#E8C547" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="'+coords.join(" ")+'"/>'+
+    '</svg>'+
+    '<div class="note" style="display:flex;justify-content:space-between;font-family:var(--mono);margin-top:4px">'+
+    '<span>'+fmtLb(rawMin)+' lb</span><span>'+fmtLb(rawMax)+' lb</span></div>';
+}
+function weightHistory(limit){
+  const keys=weightKeys();
+  const show=limit?keys.slice(0,limit):keys;
+  if(!show.length) return '<div class="note" style="text-align:center;margin:18px 0">No weigh-ins yet.</div>';
+  let h="";
+  show.forEach(function(dk){
+    const lb=weightOn(dk);
+    const older=keys[keys.indexOf(dk)+1];
+    const prev=older!=null?weightOn(older):null;
+    const delta=prev==null?null:Math.round((lb-prev)*10)/10;
+    h+='<div class="entry" onclick="openWSheet(\''+dk+'\')">'+
+      '<div><div class="t">'+fmtLb(lb)+' lb</div>'+
+      '<div class="m">'+dk+(delta==null?"":" \u00b7 "+(delta>0?"+":"")+fmtLb(delta))+'</div></div>'+
+      '<button class="x" onclick="event.stopPropagation();delWeight(\''+dk+'\')">\u00d7</button></div>';
+  });
+  return h;
+}
+function weightEditor(dk, inputId){
+  if(!wDraft) wDraft=defaultWeightDraft(dk);
+  return '<div class="wtval" id="wtshow">'+esc(wDraft)+' <span style="font-size:16px;color:var(--muted)">lb</span></div>'+
+    '<div class="wtnudge">'+
+    '<button onclick="nudgeWeight(-1)">\u22121</button>'+
+    '<button onclick="nudgeWeight(-0.1)">\u22120.1</button>'+
+    '<button onclick="nudgeWeight(0.1)">+0.1</button>'+
+    '<button onclick="nudgeWeight(1)">+1</button>'+
+    '</div>'+
+    '<input class="inp" id="'+inputId+'" type="text" inputmode="decimal" placeholder="pounds, one decimal ok" '+
+    'value="'+esc(wDraft)+'" oninput="typeWeight(this.value)">'+
+    '<button class="primary" onclick="saveWeight(\''+dk+'\')">Save weight</button>';
+}
+
+function wToday(){
+  const tk=todayKey(), cur=weightOn(tk), last=lastWeight();
+  const keys=weightKeys().slice().reverse();
+  const pts=keys.slice(-14).map(function(dk){return {dk:dk,lb:weightOn(dk)};});
+  let h='<div class="card"><div class="sec" style="color:var(--mark)">Today</div>'+
+    '<div class="note" style="font-family:var(--mono);margin-top:2px">'+tk+'</div>'+
+    (cur!=null?'<div class="note" style="margin-top:8px;color:var(--ok)">Logged today \u00b7 '+fmtLb(cur)+' lb</div>':
+      (last!=null?'<div class="note" style="margin-top:8px">Last weigh-in '+fmtLb(last)+' lb</div>':
+        '<div class="note" style="margin-top:8px">Recent weights have been around 152\u2013159 lb.</div>'))+
+    weightEditor(tk,"wtinp")+
+    '</div>';
+  if(pts.length>=2){
+    h+='<div class="card"><div class="sec" style="color:var(--mark)">Recent trend</div>'+sparkline(pts)+'</div>';
+  }
+  h+='<div class="sec" style="color:var(--mark);margin:4px 0 8px">Recent</div>'+weightHistory(8);
+  return h;
+}
+
+function wMonth(){
+  const now=new Date();
+  const anchor=new Date(now.getFullYear(), now.getMonth()+monthOff, 1);
+  const Y=anchor.getFullYear(), M=anchor.getMonth();
+  const first=new Date(Y,M,1).getDay(), days=new Date(Y,M+1,0).getDate(), tk=todayKey();
+  let n=0, sum=0, min=null, max=null;
+  for(let i=1;i<=days;i++){
+    const lb=weightOn(keyOf(new Date(Y,M,i)));
+    if(lb==null) continue;
+    n++; sum+=lb;
+    if(min==null||lb<min) min=lb;
+    if(max==null||lb>max) max=lb;
+  }
+  let h='<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">'+
+    '<button onclick="shiftMonth(-1)" style="font-family:var(--mono);font-size:18px;color:var(--muted);padding:4px 12px">\u2039</button>'+
+    '<div style="text-align:center"><div style="font-weight:600">'+MONTHS[M]+' '+Y+'</div>'+
+    (monthOff?'<button onclick="thisMonth()" class="lbl" style="color:var(--mark)">back to this month</button>'
+             :'<div class="lbl">this month</div>')+'</div>'+
+    '<button onclick="shiftMonth(1)" '+(monthOff>=0?'disabled':'')+
+    ' style="font-family:var(--mono);font-size:18px;color:var(--'+(monthOff>=0?'dim':'muted')+');padding:4px 12px">\u203a</button>'+
+    '</div>';
+  h+='<div class="statgrid">'+
+    '<div class="stat"><div class="v">'+n+'</div><div class="l">Weigh-ins</div></div>'+
+    '<div class="stat"><div class="v">'+(n?fmtLb(sum/n):"\u2014")+'</div><div class="l">Average</div></div>'+
+    '<div class="stat"><div class="v">'+(n?fmtLb(min)+"\u2013"+fmtLb(max):"\u2014")+'</div><div class="l">Range</div></div>'+
+    '</div>';
+  h+='<div class="grid7" style="margin-bottom:4px;text-align:center">'+
+     ["S","M","T","W","T","F","S"].map(x=>'<span class="lbl">'+x+'</span>').join("")+'</div>';
+  h+='<div class="grid7" style="margin-bottom:14px">';
+  for(let i=0;i<first;i++) h+='<div></div>';
+  for(let i=1;i<=days;i++){
+    const dt=new Date(Y,M,i), dk=keyOf(dt), lb=weightOn(dk);
+    const isT=dk===tk, future=daysAgo(dk)<0, has=lb!=null;
+    h+='<button class="day" '+(future?'disabled':'onclick="openWSheet(\''+dk+'\')"')+
+       ' style="background:'+(has?"var(--panel2)":"transparent")+
+       ';border-color:'+(isT?"var(--text)":(has?"var(--line)":"transparent"))+
+       ';color:var(--'+(has?"text":"dim")+');opacity:'+(future?.25:1)+'">'+
+       '<div class="d">'+i+'</div>'+
+       '<div class="p" style="margin-top:2px;font-family:var(--mono);font-size:9px;color:var(--mark)">'+(has?fmtLb(lb):"")+'</div>'+
+       '</button>';
+  }
+  h+='</div>';
+  h+='<div class="card"><div class="note">Tap any past day to log, edit, or delete that weigh-in.</div></div>';
+  return h;
+}
+
+function wData(){
+  const keys=weightKeys();
+  const pts=keys.slice().reverse().map(function(dk){return {dk:dk,lb:weightOn(dk)};});
+  const last=keys.length?weightOn(keys[0]):null;
+  const first=keys.length?weightOn(keys[keys.length-1]):null;
+  const change=(last!=null&&first!=null)?Math.round((last-first)*10)/10:null;
+  let h='<div class="statgrid">'+
+    '<div class="stat"><div class="v">'+(last!=null?fmtLb(last):"\u2014")+'</div><div class="l">Latest</div></div>'+
+    '<div class="stat"><div class="v">'+keys.length+'</div><div class="l">Entries</div></div>'+
+    '<div class="stat"><div class="v">'+(change==null?"\u2014":((change>0?"+":"")+fmtLb(change)))+'</div><div class="l">Change</div></div>'+
+    '</div>';
+  if(pts.length>=2){
+    h+='<div class="card"><div class="sec" style="color:var(--mark)">Trend</div>'+sparkline(pts)+'</div>';
+  }
+  h+='<div class="sec" style="color:var(--mark);margin:4px 0 8px">All weigh-ins</div>'+weightHistory();
+  return h;
+}
+
+function openWSheet(dk){wsheet={dateKey:dk};wDraft=defaultWeightDraft(dk);render();}
+function closeWSheet(){wsheet=null;wDraft="";render();}
+function typeWeight(v){
+  wDraft=v;
+  const show=document.getElementById("wtshow");
+  if(show) show.innerHTML=esc(v||"\u2014")+' <span style="font-size:16px;color:var(--muted)">lb</span>';
+}
+function nudgeWeight(delta){
+  const cur=parseLb(wDraft);
+  const base=cur!=null?cur:(lastWeight()!=null?lastWeight():155);
+  wDraft=fmtLb(Math.max(0.1,Math.round((base+delta)*10)/10));
+  render();
+}
+function saveWeight(dk){
+  const lb=parseLb(wDraft);
+  if(lb==null){alert("Enter a weight in pounds, like 155.4");return;}
+  setWeight(dk,lb);
+  wDraft=fmtLb(lb);
+  if(wsheet) wsheet=null;
+  render();
+}
+function delWeight(dk){
+  if(!confirm("Delete the weigh-in for "+dk+"?")) return;
+  setWeight(dk,null);
+  if(wsheet&&wsheet.dateKey===dk) wsheet=null;
+  wDraft="";
+  render();
+}
+function wSheet(){
+  const dk=wsheet.dateKey, cur=weightOn(dk);
+  let h='<div class="sheetbg" onclick="closeWSheet()"><div class="sheet" onclick="event.stopPropagation()">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center">'+
+    '<h2 style="color:var(--mark)">Weight</h2>'+
+    '<button onclick="closeWSheet()" style="font-family:var(--mono);font-size:13px;color:var(--dim)">close</button></div>'+
+    '<div class="note" style="font-family:var(--mono);margin:4px 0 16px">'+dk+'</div>'+
+    weightEditor(dk,"wtinp_s")+
+    (cur!=null?'<button class="ghost" style="border-color:var(--warn);color:var(--warn)" onclick="delWeight(\''+dk+'\')">Delete this weigh-in</button>':'')+
+    '<button class="ghost" onclick="closeWSheet()">Done</button>'+
     '</div></div>';
   return h;
 }
@@ -727,7 +937,8 @@ function render(){
   const mA=new Date(new Date().getFullYear(),new Date().getMonth()+monthOff,1);
   let h='<div class="modesw">'+
     '<button class="'+(mode==="training"?"on":"")+'" onclick="setMode(\'training\')">Training</button>'+
-    '<button class="'+(mode==="habits"?"on":"")+'" onclick="setMode(\'habits\')">Habits</button>'+
+    '<button class="'+(mode==="school"?"on":"")+'" onclick="setMode(\'school\')">School</button>'+
+    '<button class="'+(mode==="weight"?"on":"")+'" onclick="setMode(\'weight\')">Weight</button>'+
     '</div>';
 
   if(mode==="training"){
@@ -738,27 +949,38 @@ function render(){
     });
     h+='</nav>';
     h+= view==="today"?vToday(): view==="plan"?vPlan(): view==="warm"?vWarm(): view==="month"?vMonth(): vLog();
-  }else{
+  }else if(mode==="school"){
     const titles={today:"Today",month:MONTHS[mA.getMonth()],data:"Data"};
-    h+='<div class="kicker">Habits</div><h1>'+titles[hview]+'</h1><nav>';
+    h+='<div class="kicker">School</div><h1>'+titles[hview]+'</h1><nav>';
     [["today","Today"],["month","Month"],["data","Data"]].forEach(function(p){
       h+='<button class="'+(hview===p[0]?"on":"")+'" onclick="hgo(\''+p[0]+'\')">'+p[1]+'</button>';
     });
     h+='</nav>';
     h+= hview==="today"?hToday(): hview==="month"?hMonth(): hData();
+  }else{
+    const titles={today:"Today",month:MONTHS[mA.getMonth()],data:"Data"};
+    h+='<div class="kicker">Weight</div><h1>'+titles[wview]+'</h1><nav>';
+    [["today","Today"],["month","Month"],["data","Data"]].forEach(function(p){
+      h+='<button class="'+(wview===p[0]?"on":"")+'" onclick="wgo(\''+p[0]+'\')">'+p[1]+'</button>';
+    });
+    h+='</nav>';
+    h+= wview==="today"?wToday(): wview==="month"?wMonth(): wData();
   }
   document.getElementById("app").innerHTML=h;
   document.getElementById("sheet").innerHTML=
     mode==="training" ? (sheet?vSheet():(picker?vPicker():""))
-                      : (hsheet?hSheet():"");
+                      : mode==="school" ? (hsheet?hSheet():"")
+                      : (wsheet?wSheet():"");
 }
 function setMode(m){
   mode=m; monthOff=0; editTargets=false;
-  sheet=null; picker=null; hsheet=null;
+  sheet=null; picker=null; hsheet=null; wsheet=null;
+  if(m==="weight") wDraft="";
   render();
 }
 function go(v){view=v;editTargets=false;picker=null;render();}
 function hgo(v){hview=v;hsheet=null;render();}
+function wgo(v){wview=v;wsheet=null;wDraft="";render();}
 
 /* ---------------------------------------------------------------- today */
 function vToday(){
@@ -1188,16 +1410,20 @@ function saveRound(){S.tests.unshift({id:Date.now(),date:draft.date,v:draft.v});
 function delRound(id){S.tests=S.tests.filter(r=>r.id!==id);save();render();}
 
 function backupText(){
-  return JSON.stringify({v:18,exported:todayKey(),log:S.log,tests:S.tests,days:S.days,targets:S.targets,mig:S.mig,race:S.race});
+  return JSON.stringify({v:19,exported:todayKey(),log:S.log,tests:S.tests,days:S.days,weights:S.weights||{},targets:S.targets,mig:S.mig,race:S.race});
 }
 function importText(raw){
   try{
     const d=JSON.parse(String(raw).trim());
     if(!d||!Array.isArray(d.log)) return false;
     S=Object.assign(JSON.parse(JSON.stringify(DEF)),{
-      log:d.log,tests:d.tests||[],days:d.days||{},mig:d.mig||0,race:d.race||null,
+      log:d.log,tests:d.tests||[],days:d.days||{},weights:d.weights||{},mig:d.mig||0,race:d.race||null,
       targets:Object.assign({},DEF.targets,d.targets||{})});
-    save(); return true;
+    S.days=S.days||{};
+    S.weights=S.weights||{};
+    save();
+    load(); // apply the same migrations as a normal open, including older backups
+    return true;
   }catch(e){ return false; }
 }
 function inWindow(e,days){const d=daysAgo(e.dateKey);return d>=0&&d<days;}
