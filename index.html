@@ -29,8 +29,8 @@
   h1{font-size:30px;text-transform:uppercase;line-height:1;margin:2px 0 20px;font-weight:700}
   .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim)}
   .modesw{display:flex;gap:4px;background:var(--panel2);border-radius:11px;padding:4px;margin-bottom:14px}
-  .modesw button{flex:1;border-radius:8px;padding:11px 1px;font-size:11px;font-weight:700;
-    letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:transparent}
+  .modesw button{flex:1;border-radius:8px;padding:11px 1px;font-size:10px;font-weight:700;
+    letter-spacing:.03em;text-transform:uppercase;color:var(--muted);background:transparent}
   .modesw button.on{background:var(--text);color:var(--bg)}
   nav{display:flex;gap:4px;background:var(--panel);border-radius:10px;padding:4px;margin-bottom:20px}
   nav button{flex:1;border-radius:7px;padding:9px 2px;font-size:10px;font-weight:700;
@@ -140,6 +140,32 @@
     text-transform:uppercase;letter-spacing:.08em;border:1px solid var(--line);
     background:var(--panel2);color:var(--muted)}
   .yesno button.on{background:var(--mark);border-color:var(--mark);color:var(--bg)}
+  .kpigrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+  .kpi .k{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim);font-weight:700}
+  .kpi .v{font-family:var(--mono);font-size:22px;font-weight:700;margin-top:4px;line-height:1.1}
+  .kpi .s{font-size:11px;color:var(--muted);margin-top:4px}
+  .gaugewrap{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+  .gauge{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 8px 12px;text-align:center}
+  .gauge svg{width:100%;height:auto;display:block}
+  .gauge .gv{font-family:var(--mono);font-size:16px;font-weight:700;margin-top:-6px}
+  .gauge .gl{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim);margin-top:2px}
+  .hlchart{width:100%;height:150px;display:block}
+  .checkrow{display:flex;align-items:flex-start;gap:8px;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:11px 12px;margin-bottom:8px}
+  .checkrow.on{opacity:.62}
+  .checkrow .tick{width:22px;height:22px;border-radius:7px;border:1px solid var(--line);flex-shrink:0;
+    background:var(--panel2);font-size:13px;line-height:20px;text-align:center;color:var(--bg)}
+  .checkrow.on .tick{background:var(--ok);border-color:var(--ok)}
+  .checkrow .tx{flex:1;font-size:14px;line-height:1.35}
+  .checkrow.on .tx{text-decoration:line-through;color:var(--muted)}
+  .tag{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--mark);
+    border:1px solid var(--line);border-radius:999px;padding:2px 7px;margin-top:5px}
+  @media (min-width:720px){
+    #app{max-width:720px}
+    .kpigrid{grid-template-columns:repeat(4,1fr)}
+    .gaugewrap{grid-template-columns:repeat(3,1fr)}
+  }
 </style>
 </head>
 <body>
@@ -383,17 +409,22 @@ function bestDist(t){
   const d=S.log.filter(function(e){return e.type===t&&e.dist});
   return d.length?Math.max.apply(null,d.map(function(e){return e.dist})):0;
 }
-const DEF={log:[],tests:[],days:{},weights:{},sick:{},mig:17,race:RACE.date,
+const EMPTY_HEALTH={labs:[],vitals:[],daily:{},custom:[],checklist:[],targets:{steps:10000,sleep:8}};
+const DEF={log:[],tests:[],days:{},weights:{},sick:{},health:EMPTY_HEALTH,mig:17,race:RACE.date,
   targets:{pyramid:1,skills:0,gpush:0,gpull:0,dayB:0,dayC:0,swim:2,run:3,bike:1,brick:1,holds:7,custom:0,primer:0}};
 let S=JSON.parse(JSON.stringify(DEF));
 let view="today", planKey="pyramid", warmKey="easy", logTab="stats";
 let monthOff=0;   // 0 = current month, negative = past months
-let mode="training";          // "training" | "school" | "weight"
+let mode="training";          // "training" | "school" | "weight" | "health"
 let hview="today";            // school-mode view, kept separate from `view`
 let hsheet=null;              // school day sheet, separate from the training `sheet`
 let wview="today";            // weight-mode view
 let wsheet=null;              // weight day sheet
 let wDraft="";                // in-progress weight field
+let hlview="dash";            // health-mode view
+let hlsheet=null;             // health log / import / checklist sheet
+let hlDraft={};               // in-progress health form
+let hlSeries="sleep";         // dashboard line-chart series
 let editTargets=false, draft=null, sheet=null, picker=null;
 
 function load(){
@@ -413,6 +444,7 @@ function load(){
       S.days=S.days||{};       // school days \u2014 absent in every backup before v16
       S.weights=S.weights||{}; // daily weigh-ins \u2014 absent in every backup before v19
       S.sick=S.sick||{};       // sick days \u2014 absent in every backup before v20
+      S.health=normHealth(S.health); // health records \u2014 absent before v21
       if(!(d.mig>=8)){ // one-time restructure: solo legs, partner push/pull, skills day
         S.targets.pyramid=Math.max(3,S.targets.pyramid||0);
         S.targets.skills=2; S.targets.gpush=1; S.targets.gpull=1; S.targets.dayC=0;
@@ -951,6 +983,461 @@ function recommend(){
     reason:thisWeek(c.t)+"/"+S.targets[c.t]+" this week"};
 }
 
+
+/* ---------------------------------------------------------------- health */
+const LAB_PRESETS=["Cholesterol","Glucose","Vitamin D","Ferritin","HDL","LDL","Triglycerides","HbA1c"];
+const CHECK_CATS=["Labs","Dental","Supplements","Training/Recovery","Other"];
+function emptyHealth(){return JSON.parse(JSON.stringify(EMPTY_HEALTH));}
+function numOrNull(v){
+  if(v===null||v===undefined||v==="") return null;
+  const n=parseFloat(v);
+  return isFinite(n)?n:null;
+}
+function normHealth(h){
+  const o=emptyHealth();
+  if(!h||typeof h!=="object") return o;
+  o.labs=Array.isArray(h.labs)?h.labs.filter(Boolean):[];
+  o.vitals=Array.isArray(h.vitals)?h.vitals.filter(Boolean):[];
+  o.custom=Array.isArray(h.custom)?h.custom.filter(Boolean):[];
+  o.checklist=Array.isArray(h.checklist)?h.checklist.filter(Boolean):[];
+  if(Array.isArray(h.daily)){
+    h.daily.forEach(function(r){
+      if(!r||!r.date) return;
+      o.daily[r.date]=Object.assign({}, o.daily[r.date]||{}, r);
+      delete o.daily[r.date].date;
+    });
+  }else{
+    o.daily=(h.daily&&typeof h.daily==="object")?h.daily:{};
+  }
+  if(Array.isArray(h.metrics)) o.custom=o.custom.concat(h.metrics.filter(Boolean));
+  o.targets=Object.assign({},EMPTY_HEALTH.targets,h.targets||{});
+  return o;
+}
+function health(){S.health=normHealth(S.health);return S.health;}
+function hid(){return Date.now()+Math.floor(Math.random()*1000);}
+function latestByDate(arr, key){
+  const rows=(arr||[]).slice().sort(function(a,b){
+    if(a.date!==b.date) return a.date<b.date?1:-1;
+    return (b.id||0)-(a.id||0);
+  });
+  if(!key) return rows[0]||null;
+  return rows.filter(function(r){return r[key]!=null && r[key]!=="";})[0]||null;
+}
+function latestLab(name){
+  const want=String(name||"").toLowerCase();
+  return latestByDate(health().labs.filter(function(r){return String(r.name||"").toLowerCase()===want;}));
+}
+function latestDaily(field){
+  const keys=Object.keys(health().daily||{}).sort();
+  for(let i=keys.length-1;i>=0;i--){
+    const v=health().daily[keys[i]]||{};
+    if(v[field]!=null&&v[field]!=="") return {date:keys[i], value:v[field], row:v};
+  }
+  return null;
+}
+function latestVital(field){
+  return latestByDate(health().vitals, field);
+}
+function dailySeries(field, days){
+  const out=[];
+  const now=new Date(); now.setHours(0,0,0,0);
+  for(let i=days-1;i>=0;i--){
+    const d=new Date(now.getTime()-i*DAY_MS), dk=keyOf(d);
+    let v=null;
+    if(field==="weight") v=weightOn(dk);
+    else if(field==="rhr"){
+      const hit=(health().vitals||[]).filter(function(r){return r.date===dk&&r.rhr!=null;})[0];
+      v=hit?hit.rhr:((health().daily[dk]||{}).rhr);
+    }else v=(health().daily[dk]||{})[field];
+    out.push({dk:dk, v:numOrNull(v)});
+  }
+  return out;
+}
+function labStatus(row){
+  if(row.status) return row.status;
+  const v=numOrNull(row.value), lo=numOrNull(row.refLow), hi=numOrNull(row.refHigh);
+  if(v==null) return "";
+  if(lo!=null&&v<lo) return "low";
+  if(hi!=null&&v>hi) return "high";
+  if(lo!=null||hi!=null) return "normal";
+  return "";
+}
+function statusColor(st){
+  if(st==="normal"||st==="ok") return "var(--ok)";
+  if(st==="low"||st==="high"||st==="warn") return "var(--mark)";
+  if(st==="critical") return "var(--warn)";
+  return "var(--muted)";
+}
+function gaugeSVG(value, min, max, bands, unit){
+  const w=160,h=96,cx=80,cy=82,r=62;
+  function pt(t){
+    const a=Math.PI*(1-t);
+    return [cx+r*Math.cos(a), cy-r*Math.sin(a)];
+  }
+  function arc(t0,t1,color){
+    const p0=pt(t0), p1=pt(t1);
+    return '<path d="M'+p0[0].toFixed(1)+' '+p0[1].toFixed(1)+' A'+r+' '+r+' 0 0 1 '+p1[0].toFixed(1)+' '+p1[1].toFixed(1)+
+      '" fill="none" stroke="'+color+'" stroke-width="12" stroke-linecap="butt"/>';
+  }
+  let htm='<svg viewBox="0 0 '+w+' '+h+'" aria-hidden="true">';
+  (bands||[]).forEach(function(b){
+    const t0=Math.max(0,Math.min(1,(b.from-min)/(max-min)));
+    const t1=Math.max(0,Math.min(1,(b.to-min)/(max-min)));
+    if(t1>t0) htm+=arc(t0,t1,b.color);
+  });
+  if(value!=null&&isFinite(value)){
+    const t=Math.max(0,Math.min(1,(value-min)/(max-min)));
+    const n=pt(t);
+    htm+='<line x1="'+cx+'" y1="'+cy+'" x2="'+n[0].toFixed(1)+'" y2="'+n[1].toFixed(1)+'" stroke="#E8EFEC" stroke-width="2"/>'+
+      '<circle cx="'+cx+'" cy="'+cy+'" r="4" fill="#E8EFEC"/>';
+  }
+  htm+='</svg>';
+  return htm+'<div class="gv">'+(value==null?"\u2014":value+(unit||""))+'</div>';
+}
+function lineChart(points, color){
+  const w=320,h=150,pad=18;
+  const vals=points.filter(function(p){return p.v!=null;});
+  if(vals.length<2) return '<div class="note">Log at least two days to draw this line.</div>';
+  const ys=vals.map(function(p){return p.v;});
+  let min=Math.min.apply(null,ys), max=Math.max.apply(null,ys);
+  if(max-min<1){min-=1;max+=1;}
+  const span=max-min;
+  const coords=points.map(function(p,i){
+    if(p.v==null) return null;
+    const x=pad+(points.length===1?0:i*(w-pad*2)/(points.length-1));
+    const y=pad+(1-(p.v-min)/span)*(h-pad*2-10);
+    return x.toFixed(1)+","+y.toFixed(1);
+  }).filter(Boolean);
+  return '<svg class="hlchart" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-hidden="true">'+
+    '<polyline fill="none" stroke="'+(color||"#E8C547")+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="'+coords.join(" ")+'"/>'+
+    '</svg>'+
+    '<div class="note" style="display:flex;justify-content:space-between;font-family:var(--mono);margin-top:4px">'+
+    '<span>'+min.toFixed(1)+'</span><span>'+points[0].dk.slice(5)+' \u2192 '+points[points.length-1].dk.slice(5)+'</span><span>'+max.toFixed(1)+'</span></div>';
+}
+function barChart(points, target){
+  const w=320,h=150,pad=18;
+  const vals=points.map(function(p){return p.v||0;});
+  const max=Math.max.apply(null, vals.concat([target||0,1]));
+  const bw=(w-pad*2)/points.length;
+  let bars="";
+  points.forEach(function(p,i){
+    const bh=p.v==null?0:(p.v/max)*(h-pad*2-12);
+    const x=pad+i*bw+3, y=h-pad-bh;
+    bars+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(bw-6).toFixed(1)+'" height="'+Math.max(0,bh).toFixed(1)+
+      '" rx="3" fill="'+(p.v==null?"#2C3B38":"#5AA9C4")+'"/>';
+  });
+  let line="";
+  if(target){
+    const y=h-pad-(target/max)*(h-pad*2-12);
+    line='<line x1="'+pad+'" y1="'+y.toFixed(1)+'" x2="'+(w-pad)+'" y2="'+y.toFixed(1)+'" stroke="#E8C547" stroke-width="1.5" stroke-dasharray="4 3"/>';
+  }
+  return '<svg class="hlchart" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-hidden="true">'+bars+line+'</svg>'+
+    '<div class="note" style="display:flex;justify-content:space-between;font-family:var(--mono);margin-top:4px">'+
+    '<span>'+points[0].dk.slice(5)+'</span><span>'+(target?"target "+target:"no target")+'</span><span>'+points[points.length-1].dk.slice(5)+'</span></div>';
+}
+function kpiCard(label, value, sub, color){
+  return '<div class="kpi"><div class="k">'+esc(label)+'</div>'+
+    '<div class="v" style="color:'+(color||"var(--text)")+'">'+(value==null||value===""?"\u2014":esc(value))+'</div>'+
+    '<div class="s">'+esc(sub||"")+'</div></div>';
+}
+function hlDash(){
+  const H=health();
+  const rhr=latestVital("rhr")||latestDaily("rhr");
+  const vo2=latestDaily("vo2");
+  const sleep=latestDaily("sleep");
+  const steps=latestDaily("steps");
+  const bp=latestVital("sys");
+  const spo2=latestVital("spo2");
+  const wt=lastWeight();
+  const sickN=sickKeys().length;
+  const sys=bp?bp.sys:null, dia=bp?bp.dia:null;
+  const pulse=rhr?(rhr.rhr!=null?rhr.rhr:rhr.value):null;
+  let h='<button class="primary" style="margin-bottom:14px" onclick="openHlSheet(\'log\')">+ Log Health Data</button>';
+  h+='<div class="kpigrid">'+
+    kpiCard("Resting HR", pulse!=null?pulse+" bpm":null, rhr?rhr.date:"no reading yet")+
+    kpiCard("VO2 max", vo2?vo2.value:null, vo2?vo2.date:"no reading yet")+
+    kpiCard("Sleep", sleep?sleep.value+" h":null, sleep?sleep.date:"no reading yet")+
+    kpiCard("Steps", steps?steps.value:null, steps?steps.date:"no reading yet")+
+    kpiCard("Blood pressure", (sys!=null&&dia!=null)?sys+"/"+dia:null, bp?bp.date:"no reading yet")+
+    kpiCard("Weight", wt!=null?fmtLb(wt)+" lb":null, "from Weight tab")+
+    kpiCard("Sick days", String(sickN), sickN?(sickOn(todayKey())?"marked today":"from Sick toggle"):"none marked", sickN?"var(--warn)":"var(--text)")+
+    kpiCard("SpO2", spo2?spo2.spo2+"%":null, spo2?spo2.date:"no reading yet")+
+    '</div>';
+
+  h+='<div class="sec" style="color:var(--mark);margin:4px 0 8px">Lab markers</div><div class="kpigrid">';
+  LAB_PRESETS.forEach(function(name){
+    const lab=latestLab(name);
+    const st=lab?labStatus(lab):"";
+    h+=kpiCard(name, lab?(lab.value+(lab.unit?" "+lab.unit:"")):null, lab?(lab.date+(st?" \u00b7 "+st:"")):"not logged", lab?statusColor(st):"var(--text)");
+  });
+  h+='</div>';
+  const extraLabs=H.labs.filter(function(r){return LAB_PRESETS.map(function(n){return n.toLowerCase();}).indexOf(String(r.name||"").toLowerCase())<0;});
+  if(extraLabs.length){
+    h+='<div class="card"><div class="sec" style="color:var(--mark)">Other labs</div>';
+    extraLabs.slice().sort(function(a,b){return a.date<b.date?1:-1;}).slice(0,8).forEach(function(r){
+      h+='<div class="row"><span class="n">'+esc(r.name)+'</span><span class="v">'+esc(r.value)+(r.unit?" "+esc(r.unit):"")+' \u00b7 '+esc(r.date)+'</span></div>';
+    });
+    h+='</div>';
+  }
+
+  h+='<div class="gaugewrap">'+
+    '<div class="gauge">'+gaugeSVG(sys,80,180,[
+      {from:80,to:120,color:"#6FBF8F"},{from:120,to:140,color:"#E8C547"},{from:140,to:180,color:"#E2624A"}
+    ],"")+
+    '<div class="gl">Systolic</div></div>'+
+    '<div class="gauge">'+gaugeSVG(dia,40,120,[
+      {from:40,to:80,color:"#6FBF8F"},{from:80,to:90,color:"#E8C547"},{from:90,to:120,color:"#E2624A"}
+    ],"")+
+    '<div class="gl">Diastolic</div></div>'+
+    '<div class="gauge">'+gaugeSVG(pulse,40,120,[
+      {from:40,to:60,color:"#5AA9C4"},{from:60,to:100,color:"#6FBF8F"},{from:100,to:120,color:"#E2624A"}
+    ],"")+
+    '<div class="gl">Pulse</div></div>'+
+    '</div>'+
+    '<div class="note" style="margin:-6px 0 14px">Gauge bands are general tracking ranges, not a diagnosis.</div>';
+
+  h+='<div class="card"><div class="sec" style="color:var(--mark)">Recent trend</div>'+
+    '<div class="chipbar">'+
+    [["sleep","Sleep"],["rhr","Resting HR"],["weight","Weight"]].map(function(p){
+      return '<button class="'+(hlSeries===p[0]?"on":"")+'" onclick="setHlSeries(\''+p[0]+'\')" style="'+(hlSeries===p[0]?"background:var(--mark);color:var(--bg);border-color:var(--mark)":"")+'">'+p[1]+'</button>';
+    }).join("")+'</div>'+
+    lineChart(dailySeries(hlSeries,14), hlSeries==="weight"?"#E8C547":hlSeries==="rhr"?"#E2624A":"#5AA9C4")+
+    '</div>';
+
+  h+='<div class="card"><div class="sec" style="color:var(--mark)">Daily steps</div>'+
+    barChart(dailySeries("steps",7), H.targets.steps)+
+    '<div class="lbl" style="margin:10px 0 6px">Step target</div>'+
+    '<input class="inp" type="number" inputmode="numeric" value="'+(H.targets.steps||"")+'" onchange="setHlTarget(\'steps\',this.value)">'+
+    '</div>';
+
+  h+='<div class="card"><div class="sec" style="color:var(--mark)">Import health JSON</div>'+
+    '<div class="note" style="margin-bottom:10px">Merges labs, vitals, daily metrics, custom metrics, and checklist items into this phone. Training, school, and weight stay as they are.</div>'+
+    '<button class="primary" onclick="openHlSheet(\'import\')">Import Health JSON</button></div>';
+  return h;
+}
+function hlLog(){
+  const H=health();
+  let h='<button class="primary" style="margin-bottom:14px" onclick="openHlSheet(\'log\')">+ Log Health Data</button>';
+  h+='<div class="card"><div class="sec" style="color:var(--mark)">Vitals</div>';
+  if(!H.vitals.length) h+='<div class="note">No vitals logged yet.</div>';
+  H.vitals.slice().sort(function(a,b){return a.date<b.date?1:-1;}).forEach(function(r){
+    h+='<div class="entry"><div><div class="t">'+esc(r.date)+'</div><div class="m">'+
+      [r.sys&&r.dia?r.sys+"/"+r.dia:"", r.rhr!=null?"RHR "+r.rhr:"", r.spo2!=null?"SpO2 "+r.spo2:"", r.resp!=null?"RR "+r.resp:"", r.temp!=null?r.temp+"\u00b0":""]
+        .filter(Boolean).join(" \u00b7 ")+'</div></div>'+
+      '<button class="x" onclick="delHealth(\'vitals\','+r.id+')">\u00d7</button></div>';
+  });
+  h+='</div><div class="card"><div class="sec" style="color:var(--mark)">Labs</div>';
+  if(!H.labs.length) h+='<div class="note">No lab results logged yet.</div>';
+  H.labs.slice().sort(function(a,b){return a.date<b.date?1:-1;}).forEach(function(r){
+    const st=labStatus(r);
+    h+='<div class="entry"><div><div class="t">'+esc(r.name)+'</div><div class="m">'+esc(r.date)+' \u00b7 '+esc(r.value)+(r.unit?" "+esc(r.unit):"")+
+      (st?" \u00b7 "+esc(st):"")+'</div></div>'+
+      '<button class="x" onclick="delHealth(\'labs\','+r.id+')">\u00d7</button></div>';
+  });
+  h+='</div><div class="card"><div class="sec" style="color:var(--mark)">Daily metrics</div>';
+  const dks=Object.keys(H.daily).sort().reverse();
+  if(!dks.length) h+='<div class="note">No daily metrics logged yet.</div>';
+  dks.slice(0,21).forEach(function(dk){
+    const r=H.daily[dk]||{};
+    h+='<div class="entry"><div><div class="t">'+esc(dk)+'</div><div class="m">'+
+      [r.sleep!=null?r.sleep+" h sleep":"", r.deep!=null?r.deep+" h deep":"", r.steps!=null?r.steps+" steps":"", r.vo2!=null?"VO2 "+r.vo2:""]
+        .filter(Boolean).join(" \u00b7 ")+'</div></div>'+
+      '<button class="x" onclick="delDaily(\''+dk+'\')">\u00d7</button></div>';
+  });
+  h+='</div>';
+  if(H.custom.length){
+    h+='<div class="card"><div class="sec" style="color:var(--mark)">Custom metrics</div>';
+    H.custom.slice().sort(function(a,b){return a.date<b.date?1:-1;}).forEach(function(r){
+      h+='<div class="entry"><div><div class="t">'+esc(r.name)+'</div><div class="m">'+esc(r.date)+' \u00b7 '+esc(r.value)+(r.unit?" "+esc(r.unit):"")+'</div></div>'+
+        '<button class="x" onclick="delHealth(\'custom\','+r.id+')">\u00d7</button></div>';
+    });
+    h+='</div>';
+  }
+  return h;
+}
+function hlChecklist(){
+  const H=health();
+  let h='<div class="card"><div class="sec" style="color:var(--mark)">What to do next</div>'+
+    '<div class="note">Check items off as you finish them. Everything here stays on this phone unless you export it.</div></div>';
+  if(!H.checklist.length) h+='<div class="note" style="text-align:center;margin:18px 0">No next steps yet.</div>';
+  H.checklist.forEach(function(item){
+    h+='<div class="checkrow'+(item.done?" on":"")+'">'+
+      '<button class="tick" onclick="toggleCheck('+item.id+')">'+(item.done?"\u2713":"")+'</button>'+
+      '<div class="tx">'+esc(item.text)+(item.category?'<div class="tag">'+esc(item.category)+'</div>':'')+'</div>'+
+      '<button class="x" onclick="delCheck('+item.id+')">\u00d7</button></div>';
+  });
+  h+='<button class="primary" style="margin-top:8px" onclick="openHlSheet(\'check\')">Add checklist item</button>';
+  return h;
+}
+function setHlSeries(k){hlSeries=k;render();}
+function setHlTarget(k,v){
+  const n=numOrNull(v);
+  health().targets[k]=n;
+  save();render();
+}
+function openHlSheet(kind){
+  hlsheet={kind:kind};
+  hlDraft={date:todayKey(), kind:kind==="log"?"vitals":kind, category:"Labs"};
+  render();
+}
+function closeHlSheet(){hlsheet=null;hlDraft={};render();}
+function setHlDraft(k,v){hlDraft[k]=v;}
+function setHlKind(k){hlDraft.kind=k;render();}
+function saveHlLog(){
+  const H=health(), dk=hlDraft.date||todayKey(), kind=hlDraft.kind||"vitals";
+  if(daysAgo(dk)<0){alert("That date hasn't happened yet.");return;}
+  if(kind==="labs"){
+    if(!String(hlDraft.name||"").trim()||numOrNull(hlDraft.value)==null){alert("Need a marker name and a numeric value.");return;}
+    H.labs.unshift({id:hid(),date:dk,name:String(hlDraft.name).trim(),value:numOrNull(hlDraft.value),
+      unit:String(hlDraft.unit||"").trim(),refLow:numOrNull(hlDraft.refLow),refHigh:numOrNull(hlDraft.refHigh),
+      refText:String(hlDraft.refText||"").trim(),status:String(hlDraft.status||"").trim(),note:String(hlDraft.note||"").trim()});
+  }else if(kind==="vitals"){
+    const row={id:hid(),date:dk,sys:numOrNull(hlDraft.sys),dia:numOrNull(hlDraft.dia),rhr:numOrNull(hlDraft.rhr),
+      spo2:numOrNull(hlDraft.spo2),resp:numOrNull(hlDraft.resp),temp:numOrNull(hlDraft.temp),note:String(hlDraft.note||"").trim()};
+    if(row.sys==null&&row.dia==null&&row.rhr==null&&row.spo2==null&&row.resp==null&&row.temp==null){alert("Enter at least one vital.");return;}
+    H.vitals.unshift(row);
+  }else if(kind==="daily"){
+    const cur=Object.assign({}, H.daily[dk]||{});
+    ["sleep","deep","steps","vo2"].forEach(function(f){ const n=numOrNull(hlDraft[f]); if(n!=null) cur[f]=n; });
+    if(!Object.keys(cur).length){alert("Enter at least one daily metric.");return;}
+    H.daily[dk]=cur;
+  }else{
+    if(!String(hlDraft.name||"").trim()||String(hlDraft.value||"").trim()===""){alert("Need a metric name and value.");return;}
+    H.custom.unshift({id:hid(),date:dk,name:String(hlDraft.name).trim(),value:String(hlDraft.value).trim(),
+      unit:String(hlDraft.unit||"").trim(),note:String(hlDraft.note||"").trim()});
+  }
+  save(); closeHlSheet();
+}
+function saveCheckItem(){
+  const text=String(hlDraft.text||"").trim();
+  if(!text){alert("Write the next step first.");return;}
+  health().checklist.unshift({id:hid(),text:text,done:false,category:hlDraft.category||"Other"});
+  save(); closeHlSheet();
+}
+function toggleCheck(id){
+  health().checklist.forEach(function(item){ if(item.id===id) item.done=!item.done; });
+  save(); render();
+}
+function delCheck(id){
+  health().checklist=health().checklist.filter(function(item){return item.id!==id;});
+  save(); render();
+}
+function delHealth(kind,id){
+  health()[kind]=health()[kind].filter(function(r){return r.id!==id;});
+  save(); render();
+}
+function delDaily(dk){
+  delete health().daily[dk];
+  save(); render();
+}
+function mergeHealth(raw){
+  try{
+    const d=JSON.parse(String(raw).trim());
+    if(!d||typeof d!=="object") return false;
+    const srcObj=d.health&&typeof d.health==="object"?d.health:d;
+    if(!(srcObj.labs||srcObj.vitals||srcObj.daily||srcObj.custom||srcObj.checklist||srcObj.metrics||srcObj.targets)) return false;
+    const src=normHealth(srcObj);
+    const H=health();
+    function keyOfLab(r){return [r.date,r.name,r.value,r.unit].join("|");}
+    function keyOfVital(r){return [r.date,r.sys,r.dia,r.rhr,r.spo2,r.resp,r.temp].join("|");}
+    function keyOfCustom(r){return [r.date,r.name,r.value,r.unit].join("|");}
+    const haveLab={}, haveVital={}, haveCustom={}, haveCheck={};
+    H.labs.forEach(function(r){haveLab[keyOfLab(r)]=1;});
+    H.vitals.forEach(function(r){haveVital[keyOfVital(r)]=1;});
+    H.custom.forEach(function(r){haveCustom[keyOfCustom(r)]=1;});
+    H.checklist.forEach(function(r){haveCheck[String(r.text||"").toLowerCase()]=1;});
+    src.labs.forEach(function(r){ if(!r.id) r.id=hid(); if(!haveLab[keyOfLab(r)]) H.labs.push(r); });
+    src.vitals.forEach(function(r){ if(!r.id) r.id=hid(); if(!haveVital[keyOfVital(r)]) H.vitals.push(r); });
+    src.custom.forEach(function(r){ if(!r.id) r.id=hid(); if(!haveCustom[keyOfCustom(r)]) H.custom.push(r); });
+    src.checklist.forEach(function(r){
+      if(!r||!r.text) return;
+      if(!haveCheck[String(r.text).toLowerCase()]) H.checklist.push({id:r.id||hid(),text:r.text,done:!!r.done,category:r.category||"Other"});
+    });
+    Object.keys(src.daily||{}).forEach(function(dk){
+      H.daily[dk]=Object.assign({}, H.daily[dk]||{}, src.daily[dk]||{});
+    });
+    if(src.targets) H.targets=Object.assign({}, H.targets, src.targets);
+    S.health=H; save();
+    return true;
+  }catch(e){ return false; }
+}
+function runHealthImport(){
+  const box=document.getElementById("himpbox");
+  const v=box?box.value:"";
+  if(!String(v).trim()){alert("Nothing pasted.");return;}
+  if(mergeHealth(v)){ closeHlSheet(); alert("Health data merged."); }
+  else alert("That didn't parse. Paste a health JSON object.");
+}
+function hlSheet(){
+  if(!hlsheet) return "";
+  const kind=hlsheet.kind;
+  let h='<div class="sheetbg" onclick="closeHlSheet()"><div class="sheet" onclick="event.stopPropagation()">'+
+    '<div style="display:flex;justify-content:space-between;align-items:center">'+
+    '<h2 style="color:var(--mark)">'+(kind==="import"?"Import":kind==="check"?"Checklist":"Log health")+'</h2>'+
+    '<button onclick="closeHlSheet()" style="font-family:var(--mono);font-size:13px;color:var(--dim)">close</button></div>';
+  if(kind==="import"){
+    h+='<div class="note" style="margin:10px 0">Paste a health JSON seed. This merges into Health and does not replace training data.</div>'+
+      '<textarea class="inp" id="himpbox" placeholder="paste health JSON here"></textarea>'+
+      '<button class="primary" onclick="runHealthImport()">Merge into Health</button>';
+  }else if(kind==="check"){
+    h+='<div class="lbl" style="margin:12px 0 8px">Next step</div>'+
+      '<input class="inp" placeholder="what to do next" value="'+esc(hlDraft.text||"")+'" oninput="setHlDraft(\'text\',this.value)">'+
+      '<div class="lbl" style="margin-bottom:8px">Category</div><div class="chipbar">'+
+      CHECK_CATS.map(function(c){
+        return '<button onclick="setHlDraft(\'category\',\''+c+'\');render()" style="'+(hlDraft.category===c?"background:var(--mark);color:var(--bg);border-color:var(--mark)":"")+'">'+c+'</button>';
+      }).join("")+'</div>'+
+      '<button class="primary" onclick="saveCheckItem()">Add item</button>';
+  }else{
+    const k=hlDraft.kind||"vitals";
+    h+='<div class="chipbar" style="margin-top:12px">'+
+      [["vitals","Vitals"],["labs","Labs"],["daily","Daily"],["custom","Custom"]].map(function(p){
+        return '<button onclick="setHlKind(\''+p[0]+'\')" style="'+(k===p[0]?"background:var(--mark);color:var(--bg);border-color:var(--mark)":"")+'">'+p[1]+'</button>';
+      }).join("")+'</div>'+
+      '<div class="lbl" style="margin-bottom:8px">Date</div>'+
+      '<input class="inp" type="date" value="'+esc(hlDraft.date||todayKey())+'" onchange="setHlDraft(\'date\',this.value)">';
+    if(k==="vitals"){
+      h+='<div class="grid2">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="systolic" oninput="setHlDraft(\'sys\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="diastolic" oninput="setHlDraft(\'dia\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="resting HR" oninput="setHlDraft(\'rhr\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="SpO2 %" oninput="setHlDraft(\'spo2\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="resp. rate" oninput="setHlDraft(\'resp\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="temp" oninput="setHlDraft(\'temp\',this.value)">'+
+        '</div>';
+    }else if(k==="labs"){
+      h+='<input class="inp" placeholder="marker name, e.g. Vitamin D" value="'+esc(hlDraft.name||"")+'" oninput="setHlDraft(\'name\',this.value)">'+
+        '<div class="chipbar">'+LAB_PRESETS.map(function(n){
+          return '<button onclick="setHlDraft(\'name\',\''+n+'\');render()">'+n+'</button>';
+        }).join("")+'</div>'+
+        '<div class="grid2">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="value" oninput="setHlDraft(\'value\',this.value)">'+
+        '<input class="inp" placeholder="unit" oninput="setHlDraft(\'unit\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="ref low" oninput="setHlDraft(\'refLow\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="ref high" oninput="setHlDraft(\'refHigh\',this.value)">'+
+        '</div>'+
+        '<input class="inp" placeholder="reference range text (optional)" oninput="setHlDraft(\'refText\',this.value)">'+
+        '<input class="inp" placeholder="status: low / normal / high (optional)" oninput="setHlDraft(\'status\',this.value)">';
+    }else if(k==="daily"){
+      h+='<div class="grid2">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="sleep hours" oninput="setHlDraft(\'sleep\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="deep sleep hours" oninput="setHlDraft(\'deep\',this.value)">'+
+        '<input class="inp" type="number" inputmode="numeric" placeholder="steps" oninput="setHlDraft(\'steps\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="VO2 max" oninput="setHlDraft(\'vo2\',this.value)">'+
+        '</div>';
+    }else{
+      h+='<input class="inp" placeholder="metric name" oninput="setHlDraft(\'name\',this.value)">'+
+        '<div class="grid2">'+
+        '<input class="inp" placeholder="value" oninput="setHlDraft(\'value\',this.value)">'+
+        '<input class="inp" placeholder="unit" oninput="setHlDraft(\'unit\',this.value)">'+
+        '</div>';
+    }
+    h+='<input class="inp" placeholder="note (optional)" oninput="setHlDraft(\'note\',this.value)">'+
+      '<button class="primary" onclick="saveHlLog()">Save</button>';
+  }
+  return h+'<div style="height:12px"></div></div></div>';
+}
+
+
 /* =============================================================== render */
 function render(){
   const mA=new Date(new Date().getFullYear(),new Date().getMonth()+monthOff,1);
@@ -958,6 +1445,7 @@ function render(){
     '<button class="'+(mode==="training"?"on":"")+'" onclick="setMode(\'training\')">Training</button>'+
     '<button class="'+(mode==="school"?"on":"")+'" onclick="setMode(\'school\')">School</button>'+
     '<button class="'+(mode==="weight"?"on":"")+'" onclick="setMode(\'weight\')">Weight</button>'+
+    '<button class="'+(mode==="health"?"on":"")+'" onclick="setMode(\'health\')">Health</button>'+
     '</div>';
 
   if(mode==="training"){
@@ -976,7 +1464,7 @@ function render(){
     });
     h+='</nav>';
     h+= hview==="today"?hToday(): hview==="month"?hMonth(): hData();
-  }else{
+  }else if(mode==="weight"){
     const titles={today:"Today",month:MONTHS[mA.getMonth()],data:"Data"};
     h+='<div class="kicker">Weight</div><h1>'+titles[wview]+'</h1><nav>';
     [["today","Today"],["month","Month"],["data","Data"]].forEach(function(p){
@@ -984,19 +1472,29 @@ function render(){
     });
     h+='</nav>';
     h+= wview==="today"?wToday(): wview==="month"?wMonth(): wData();
+  }else{
+    const titles={dash:"Dashboard",log:"Log",list:"Checklist"};
+    h+='<div class="kicker">Health</div><h1>'+titles[hlview]+'</h1><nav>';
+    [["dash","Dashboard"],["log","Log"],["list","Checklist"]].forEach(function(p){
+      h+='<button class="'+(hlview===p[0]?"on":"")+'" onclick="hlgo(\''+p[0]+'\')">'+p[1]+'</button>';
+    });
+    h+='</nav>';
+    h+= hlview==="dash"?hlDash(): hlview==="log"?hlLog(): hlChecklist();
   }
   document.getElementById("app").innerHTML=h;
   document.getElementById("sheet").innerHTML=
     mode==="training" ? (sheet?vSheet():(picker?vPicker():""))
                       : mode==="school" ? (hsheet?hSheet():"")
-                      : (wsheet?wSheet():"");
+                      : mode==="weight" ? (wsheet?wSheet():"")
+                      : (hlsheet?hlSheet():"");
 }
 function setMode(m){
   mode=m; monthOff=0; editTargets=false;
-  sheet=null; picker=null; hsheet=null; wsheet=null;
+  sheet=null; picker=null; hsheet=null; wsheet=null; hlsheet=null;
   if(m==="weight") wDraft="";
   render();
 }
+function hlgo(v){hlview=v;hlsheet=null;render();}
 function go(v){view=v;editTargets=false;picker=null;render();}
 function hgo(v){hview=v;hsheet=null;render();}
 function wgo(v){wview=v;wsheet=null;wDraft="";render();}
@@ -1457,18 +1955,19 @@ function saveRound(){S.tests.unshift({id:Date.now(),date:draft.date,v:draft.v});
 function delRound(id){S.tests=S.tests.filter(r=>r.id!==id);save();render();}
 
 function backupText(){
-  return JSON.stringify({v:20,exported:todayKey(),log:S.log,tests:S.tests,days:S.days,weights:S.weights||{},sick:S.sick||{},targets:S.targets,mig:S.mig,race:S.race});
+  return JSON.stringify({v:21,exported:todayKey(),log:S.log,tests:S.tests,days:S.days,weights:S.weights||{},sick:S.sick||{},health:health(),targets:S.targets,mig:S.mig,race:S.race});
 }
 function importText(raw){
   try{
     const d=JSON.parse(String(raw).trim());
     if(!d||!Array.isArray(d.log)) return false;
     S=Object.assign(JSON.parse(JSON.stringify(DEF)),{
-      log:d.log,tests:d.tests||[],days:d.days||{},weights:d.weights||{},sick:d.sick||{},mig:d.mig||0,race:d.race||null,
+      log:d.log,tests:d.tests||[],days:d.days||{},weights:d.weights||{},sick:d.sick||{},health:normHealth(d.health),mig:d.mig||0,race:d.race||null,
       targets:Object.assign({},DEF.targets,d.targets||{})});
     S.days=S.days||{};
     S.weights=S.weights||{};
     S.sick=S.sick||{};
+    S.health=normHealth(S.health);
     save();
     load(); // apply the same migrations as a normal open, including older backups
     return true;
