@@ -383,7 +383,7 @@ function bestDist(t){
   const d=S.log.filter(function(e){return e.type===t&&e.dist});
   return d.length?Math.max.apply(null,d.map(function(e){return e.dist})):0;
 }
-const DEF={log:[],tests:[],days:{},weights:{},mig:17,race:RACE.date,
+const DEF={log:[],tests:[],days:{},weights:{},sick:{},mig:17,race:RACE.date,
   targets:{pyramid:1,skills:0,gpush:0,gpull:0,dayB:0,dayC:0,swim:2,run:3,bike:1,brick:1,holds:7,custom:0,primer:0}};
 let S=JSON.parse(JSON.stringify(DEF));
 let view="today", planKey="pyramid", warmKey="easy", logTab="stats";
@@ -412,6 +412,7 @@ function load(){
       S.targets=Object.assign({},DEF.targets,S.targets||{});
       S.days=S.days||{};       // school days \u2014 absent in every backup before v16
       S.weights=S.weights||{}; // daily weigh-ins \u2014 absent in every backup before v19
+      S.sick=S.sick||{};       // sick days \u2014 absent in every backup before v20
       if(!(d.mig>=8)){ // one-time restructure: solo legs, partner push/pull, skills day
         S.targets.pyramid=Math.max(3,S.targets.pyramid||0);
         S.targets.skills=2; S.targets.gpush=1; S.targets.gpull=1; S.targets.dayC=0;
@@ -862,6 +863,24 @@ function holdsIn(days){
   return Object.keys(seen).length;
 }
 function didHoldsToday(){return S.log.some(function(e){return e.type==="holds"&&e.dateKey===todayKey()});}
+function sickOn(dk){return !!(S.sick&&S.sick[dk]);}
+function setSick(dk,on){
+  S.sick=S.sick||{};
+  if(on) S.sick[dk]=true; else delete S.sick[dk];
+  save();
+}
+function sickIn(days){
+  let n=0;
+  Object.keys(S.sick||{}).forEach(function(dk){
+    if(S.sick[dk]&&daysAgo(dk)<days&&daysAgo(dk)>=0) n++;
+  });
+  return n;
+}
+function sickKeys(){
+  return Object.keys(S.sick||{}).filter(function(dk){return !!S.sick[dk];})
+    .sort(function(a,b){return a<b?1:a>b?-1:0;});
+}
+function didSickToday(){return sickOn(todayKey());}
 function recentBack(n){
   return S.log.filter(function(e){return e.back!=null}).slice(0,n);
 }
@@ -1001,6 +1020,23 @@ function vToday(){
         '<div class="t" style="color:var(--bg)">Did the holds</div>'+
         '<div class="s" style="color:var(--bg);opacity:.75">6 min \u00b7 one tap, logs now</div></button>'+
         '<div class="note" style="margin-top:8px"><button onclick="openSheet(\'holds\',\''+tk+'\')" style="color:var(--muted);text-decoration:underline">log it with a back score instead</button></div>';
+    }
+    h+='</div>';
+  }
+
+  // sick \u2014 one tap, top of the screen, every day. A count, not a streak to keep.
+  {
+    const sick=didSickToday(), n7=sickIn(7);
+    h+='<div class="card" style="border-color:'+(sick?"var(--warn)":"var(--line)")+'">'+
+      '<div class="row"><span class="n">Sick</span>'+
+      '<span class="v" style="font-family:var(--mono);color:'+(n7?"var(--warn)":"var(--muted)")+'">'+n7+' / 7 days</span></div>';
+    if(sick){
+      h+='<div class="note" style="margin-top:6px;color:var(--warn)">\u2713 Marked sick today. '+
+        '<button onclick="toggleSickToday()" style="color:var(--muted);text-decoration:underline">tap to undo</button></div>';
+    }else{
+      h+='<button class="big" style="margin-top:10px;background:var(--warn);color:var(--bg)" onclick="toggleSickToday()">'+
+        '<div class="t" style="color:var(--bg)">Sick today</div>'+
+        '<div class="s" style="color:var(--bg);opacity:.75">one tap \u00b7 marks today</div></button>';
     }
     h+='</div>';
   }
@@ -1238,10 +1274,12 @@ function vMonth(){
   const anchor=new Date(now.getFullYear(), now.getMonth()+monthOff, 1);
   const Y=anchor.getFullYear(), M=anchor.getMonth();
   const first=new Date(Y,M,1).getDay(), days=new Date(Y,M+1,0).getDate(), tk=todayKey();
-  let total=0, active=0;
+  let total=0, active=0, sickDays=0;
   for(let d=1;d<=days;d++){
-    const n=sessionsOn(keyOf(new Date(Y,M,d))).length;
+    const dk=keyOf(new Date(Y,M,d));
+    const n=sessionsOn(dk).length;
     total+=n; if(n) active++;
+    if(sickOn(dk)) sickDays++;
   }
   let mins=0;
   for(let d=1;d<=days;d++){
@@ -1260,26 +1298,30 @@ function vMonth(){
     '<div class="stat"><div class="v">'+active+'</div><div class="l">Active days</div></div>'+
     '<div class="stat"><div class="v">'+(mins?(mins/60).toFixed(1)+"h":"\u2014")+'</div><div class="l">Time</div></div>'+
     '</div>';
+  h+='<div class="card"><div class="row"><span class="n">Sick days this month</span>'+
+    '<span class="v" style="font-family:var(--mono);color:'+(sickDays?"var(--warn)":"var(--muted)")+'">'+sickDays+'</span></div>'+
+    '<div class="note" style="margin-top:6px">A count of days marked sick. This is not a training streak.</div></div>';
 
   h+='<div class="grid7" style="margin-bottom:4px;text-align:center">'+
      ["S","M","T","W","T","F","S"].map(x=>'<span class="lbl">'+x+'</span>').join("")+'</div>';
   h+='<div class="grid7" style="margin-bottom:14px">';
   for(let i=0;i<first;i++) h+='<div></div>';
   for(let d=1;d<=days;d++){
-    const dt=new Date(Y,M,d), dk=keyOf(dt), ses=sessionsOn(dk);
+    const dt=new Date(Y,M,d), dk=keyOf(dt), ses=sessionsOn(dk), sick=sickOn(dk);
     const isT=dk===tk, future=daysAgo(dk)<0;
-    const dots=ses.slice(0,3).map(e=>'<span style="width:5px;height:5px;border-radius:50%;background:'+TY(e.type).color+';display:inline-block"></span>').join(" ");
+    const dots=ses.slice(0,3).map(e=>'<span style="width:5px;height:5px;border-radius:50%;background:'+TY(e.type).color+';display:inline-block"></span>').join(" ")+
+      (sick?(dots?" ":"")+'<span style="width:5px;height:5px;border-radius:50%;background:var(--warn);display:inline-block"></span>':"");
     h+='<button class="day" '+(future?'disabled':'onclick="openPicker(\''+dk+'\')"')+
-       ' style="background:'+(ses.length?"var(--panel2)":"transparent")+
-       ';border-color:'+(isT?"var(--text)":(ses.length?"var(--line)":"transparent"))+
-       ';color:var(--'+(ses.length?"text":"dim")+');opacity:'+(future?.25:1)+'">'+
+       ' style="background:'+((ses.length||sick)?"var(--panel2)":"transparent")+
+       ';border-color:'+(isT?"var(--text)":(sick?"var(--warn)":(ses.length?"var(--line)":"transparent")))+
+       ';color:var(--'+((ses.length||sick)?"text":"dim")+');opacity:'+(future?.25:1)+'">'+
        '<div class="d">'+d+'</div>'+
        '<div style="height:7px;line-height:7px;margin-top:2px">'+(dots||'')+'</div></button>';
   }
   h+='</div>';
 
-  h+='<div class="card"><div class="note">Tap any past day to add or edit what you did. '+
-     'There are no missed days here \u2014 blank just means nothing was logged.</div></div>';
+  h+='<div class="card"><div class="note">Tap any past day to add or edit what you did, or to mark it sick. '+
+     'There are no missed days here \u2014 blank just means nothing was logged. A red mark is a sick day, not a session.</div></div>';
 
   h+='<div class="card"><div class="sec" style="color:var(--mark)">Key</div>';
   ACTIVE().forEach(function(t){
@@ -1287,6 +1329,9 @@ function vMonth(){
        '<span style="width:12px;height:12px;border-radius:3px;background:'+TYPES[t].color+'"></span>'+
        '<span class="note">'+TYPES[t].label+'</span></div>';
   });
+  h+='<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">'+
+     '<span style="width:12px;height:12px;border-radius:3px;background:var(--warn)"></span>'+
+     '<span class="note">Sick</span></div>';
   return h+'</div>';
 }
 function shiftMonth(d){
@@ -1299,11 +1344,13 @@ function thisMonth(){monthOff=0;render();}
 function openPicker(dk){picker=dk;render();}
 function closePicker(){picker=null;render();}
 function vPicker(){
-  const ses=sessionsOn(picker);
+  const ses=sessionsOn(picker), sick=sickOn(picker);
   let h='<div class="sheetbg" onclick="closePicker()"><div class="sheet" onclick="event.stopPropagation()">'+
     '<div style="display:flex;justify-content:space-between;align-items:center">'+
     '<h2>'+picker+'</h2><button onclick="closePicker()" style="font-family:var(--mono);font-size:13px;color:var(--dim)">close</button></div>'+
     '<div class="note" style="margin:6px 0 16px">'+(ses.length?"Logged that day \u2014 tap to change, \u00d7 to remove.":"Nothing logged. Add what you did.")+'</div>';
+  h+='<button class="toggle '+(sick?"on":"")+'" onclick="toggleSick(\''+picker+'\')" style="'+(sick?"border-color:var(--warn);color:var(--warn)":"")+'">'+
+    (sick?"\u2713 ":"")+'Sick that day</button>';
   ses.forEach(function(e){
     h+='<div class="entry"><div><div class="t" style="color:'+TY(e.type).color+'">'+TY(e.type).label+
        (e.type==="pyramid"?'<span style="font-family:var(--mono)"> \u00b7 top '+e.top+'</span>':'')+'</div>'+
@@ -1410,17 +1457,18 @@ function saveRound(){S.tests.unshift({id:Date.now(),date:draft.date,v:draft.v});
 function delRound(id){S.tests=S.tests.filter(r=>r.id!==id);save();render();}
 
 function backupText(){
-  return JSON.stringify({v:19,exported:todayKey(),log:S.log,tests:S.tests,days:S.days,weights:S.weights||{},targets:S.targets,mig:S.mig,race:S.race});
+  return JSON.stringify({v:20,exported:todayKey(),log:S.log,tests:S.tests,days:S.days,weights:S.weights||{},sick:S.sick||{},targets:S.targets,mig:S.mig,race:S.race});
 }
 function importText(raw){
   try{
     const d=JSON.parse(String(raw).trim());
     if(!d||!Array.isArray(d.log)) return false;
     S=Object.assign(JSON.parse(JSON.stringify(DEF)),{
-      log:d.log,tests:d.tests||[],days:d.days||{},weights:d.weights||{},mig:d.mig||0,race:d.race||null,
+      log:d.log,tests:d.tests||[],days:d.days||{},weights:d.weights||{},sick:d.sick||{},mig:d.mig||0,race:d.race||null,
       targets:Object.assign({},DEF.targets,d.targets||{})});
     S.days=S.days||{};
     S.weights=S.weights||{};
+    S.sick=S.sick||{};
     save();
     load(); // apply the same migrations as a normal open, including older backups
     return true;
@@ -1641,6 +1689,20 @@ function vStats(){
       'A stabilizer endurance deficit closes over months of daily reps or it does not close.</div></div>';
   }
 
+  // sick days \u2014 a count of how often, never a streak to keep
+  const sk=sickKeys();
+  if(sk.length){
+    h+='<div class="card"><div class="sec" style="color:var(--warn)">Sick</div>'+
+      '<div class="row"><span class="n">Last 7 days</span><span class="v">'+sickIn(7)+' / 7</span></div>'+
+      '<div class="row"><span class="n">Last 28 days</span><span class="v">'+sickIn(28)+' / 28</span></div>'+
+      '<div class="row"><span class="n">Total logged</span><span class="v">'+sk.length+'</span></div>'+
+      '<div class="note" style="margin-top:8px">How often you marked a sick day. This is a count, not a target \u2014 more is not better.</div>';
+    sk.slice(0,8).forEach(function(dk){
+      h+='<div class="note" style="margin-top:8px;font-family:var(--mono);color:var(--dim)">'+dk+'</div>';
+    });
+    h+='</div>';
+  }
+
   // pre-run check vs outcome \u2014 does the predictor hold up?
   const pr=S.log.filter(function(e){return e.type==="run"&&e.pre&&e.back!=null});
   if(pr.length>=2){
@@ -1725,6 +1787,7 @@ function vBackup(){
   const runs=S.log.length, rounds=S.tests.length;
   return '<div class="card"><div class="sec" style="color:var(--mark)">Your data</div>'+
     '<div class="note">'+runs+' session'+(runs===1?'':'s')+' \u00b7 '+rounds+' test round'+(rounds===1?'':'s')+
+    ' \u00b7 '+sickKeys().length+' sick day'+(sickKeys().length===1?'':'s')+
     ' \u00b7 '+Object.keys(S.targets).filter(function(k){return S.targets[k]}).length+' active targets</div>'+
     '<div class="note" style="margin-top:8px">Everything lives in this phone\u2019s browser storage. '+
     'iOS clears that if you go ~7 weeks without opening the app, and it does not follow you to a new phone. '+
@@ -1773,6 +1836,12 @@ function logHoldsQuick(){
   S.log.push({id:Date.now(),type:"holds",dateKey:tk,mins:6,partial:false,back:null,note:""});
   S.log.sort(function(a,b){return a.dateKey<b.dateKey?1:a.dateKey>b.dateKey?-1:b.id-a.id});
   save();render();
+}
+function toggleSickToday(){toggleSick(todayKey());}
+function toggleSick(dk){
+  if(daysAgo(dk)<0) return;
+  setSick(dk,!sickOn(dk));
+  render();
 }
 function openSheet(type,dateKey){
   picker=null;
