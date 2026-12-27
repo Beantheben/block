@@ -702,6 +702,15 @@ function lastWeight(){
   const keys=weightKeys();
   return keys.length?weightOn(keys[0]):null;
 }
+function lastWeightDate(){
+  const keys=weightKeys();
+  return keys.length?keys[0]:null;
+}
+function weightSeries(limit){
+  return weightKeys().slice(0,limit||14).reverse().map(function(dk){
+    return {dk:dk, v:weightOn(dk)};
+  });
+}
 function setWeight(dk,lb){
   S.weights=S.weights||{};
   if(lb==null) delete S.weights[dk]; else S.weights[dk]=lb;
@@ -1147,8 +1156,8 @@ function hlDash(){
   const steps=latestDaily("steps");
   const bp=latestVital("sys");
   const spo2=latestVital("spo2");
-  const wt=lastWeight();
-  const sickN=sickKeys().length;
+  const wt=lastWeight(), wtDate=lastWeightDate();
+  const sickN=sickKeys().length, sick30=sickIn(30), sickDates=sickKeys();
   const sys=bp?bp.sys:null, dia=bp?bp.dia:null;
   const pulse=rhr?(rhr.rhr!=null?rhr.rhr:rhr.value):null;
   let h='<button class="primary" style="margin-bottom:14px" onclick="openHlSheet(\'log\')">+ Log Health Data</button>';
@@ -1158,8 +1167,8 @@ function hlDash(){
     kpiCard("Sleep", sleep?sleep.value+" h":null, sleep?sleep.date:"no reading yet")+
     kpiCard("Steps", steps?steps.value:null, steps?steps.date:"no reading yet")+
     kpiCard("Blood pressure", (sys!=null&&dia!=null)?sys+"/"+dia:null, bp?bp.date:"no reading yet")+
-    kpiCard("Weight", wt!=null?fmtLb(wt)+" lb":null, "from Weight tab")+
-    kpiCard("Sick days", String(sickN), sickN?(sickOn(todayKey())?"marked today":"from Sick toggle"):"none marked", sickN?"var(--warn)":"var(--text)")+
+    kpiCard("Weight", wt!=null?fmtLb(wt)+" lb":null, wtDate?wtDate+" \u00b7 from Weight tab":"from Weight tab")+
+    kpiCard("Sick days", String(sickN), sickN?(sick30+" in last 30 days"+(sickOn(todayKey())?" \u00b7 today":"")):"none marked", sickN?"var(--warn)":"var(--text)")+
     kpiCard("SpO2", spo2?spo2.spo2+"%":null, spo2?spo2.date:"no reading yet")+
     '</div>';
 
@@ -1200,8 +1209,29 @@ function hlDash(){
     [["sleep","Sleep"],["rhr","Resting HR"],["weight","Weight"]].map(function(p){
       return '<button class="'+(hlSeries===p[0]?"on":"")+'" onclick="setHlSeries(\''+p[0]+'\')" style="'+(hlSeries===p[0]?"background:var(--mark);color:var(--bg);border-color:var(--mark)":"")+'">'+p[1]+'</button>';
     }).join("")+'</div>'+
-    lineChart(dailySeries(hlSeries,14), hlSeries==="weight"?"#E8C547":hlSeries==="rhr"?"#E2624A":"#5AA9C4")+
+    lineChart(hlSeries==="weight"?weightSeries(14):dailySeries(hlSeries,14), hlSeries==="weight"?"#E8C547":hlSeries==="rhr"?"#E2624A":"#5AA9C4")+
     '</div>';
+
+  h+='<div class="card"><div class="sec" style="color:var(--mark)">Weight from the Weight tab</div>';
+  if(!weightKeys().length) h+='<div class="note">No weigh-ins yet. Log one on the Weight tab and it shows up here automatically.</div>';
+  else{
+    h+='<div class="row"><span class="n">Latest</span><span class="v">'+fmtLb(wt)+' lb \u00b7 '+wtDate+'</span></div>'+
+      '<div class="row"><span class="n">Weigh-ins</span><span class="v">'+weightKeys().length+'</span></div>';
+    weightKeys().slice(0,5).forEach(function(dk){
+      h+='<div class="note" style="margin-top:6px;font-family:var(--mono);color:var(--dim)">'+dk+' \u00b7 '+fmtLb(weightOn(dk))+' lb</div>';
+    });
+  }
+  h+='</div>';
+
+  h+='<div class="card"><div class="sec" style="color:var(--warn)">Sick days from the Sick toggle</div>'+
+    '<div class="row"><span class="n">Total</span><span class="v">'+sickN+'</span></div>'+
+    '<div class="row"><span class="n">Last 30 days</span><span class="v">'+sick30+'</span></div>'+
+    '<div class="row"><span class="n">Today</span><span class="v">'+(sickOn(todayKey())?"marked sick":"not marked")+'</span></div>';
+  if(!sickDates.length) h+='<div class="note" style="margin-top:8px">No sick days marked yet. Use the Sick toggle on Training \u2192 Today.</div>';
+  else sickDates.slice(0,8).forEach(function(dk){
+    h+='<div class="note" style="margin-top:6px;font-family:var(--mono);color:var(--warn)">'+dk+'</div>';
+  });
+  h+='</div>';
 
   h+='<div class="card"><div class="sec" style="color:var(--mark)">Daily steps</div>'+
     barChart(dailySeries("steps",7), H.targets.steps)+
@@ -1242,6 +1272,19 @@ function hlLog(){
       [r.sleep!=null?r.sleep+" h sleep":"", r.deep!=null?r.deep+" h deep":"", r.steps!=null?r.steps+" steps":"", r.vo2!=null?"VO2 "+r.vo2:""]
         .filter(Boolean).join(" \u00b7 ")+'</div></div>'+
       '<button class="x" onclick="delDaily(\''+dk+'\')">\u00d7</button></div>';
+  });
+  h+='</div>';
+  h+='<div class="card"><div class="sec" style="color:var(--mark)">Weight</div>'+
+    '<div class="note" style="margin-bottom:8px">Pulled live from the Weight tab. Edit or delete weigh-ins there.</div>';
+  if(!weightKeys().length) h+='<div class="note">No weigh-ins yet.</div>';
+  weightKeys().slice(0,21).forEach(function(dk){
+    h+='<div class="entry"><div><div class="t">'+fmtLb(weightOn(dk))+' lb</div><div class="m">'+esc(dk)+'</div></div></div>';
+  });
+  h+='</div><div class="card"><div class="sec" style="color:var(--warn)">Sick days</div>'+
+    '<div class="note" style="margin-bottom:8px">Pulled live from the Sick toggle. Total '+sickKeys().length+' \u00b7 last 30 days '+sickIn(30)+'.</div>';
+  if(!sickKeys().length) h+='<div class="note">No sick days marked yet.</div>';
+  sickKeys().forEach(function(dk){
+    h+='<div class="entry"><div><div class="t" style="color:var(--warn)">Sick</div><div class="m">'+esc(dk)+'</div></div></div>';
   });
   h+='</div>';
   if(H.custom.length){
