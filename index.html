@@ -1777,7 +1777,7 @@ function vStats(){
   }
 
   if(!S.log.length&&!sickKeys().length) h+='<div class="note" style="text-align:center;margin:32px 0">Log a few sessions and the numbers show up here.</div>';
-  else if(!timedAll) h+='<div class="card" style="border-color:var(--mark)"><div class="note" style="color:var(--mark)">'+
+  else if(S.log.length&&!timedAll) h+='<div class="card" style="border-color:var(--mark)"><div class="note" style="color:var(--mark)">'+
     'No durations logged yet. Enter your Garmin time when you log a session and the averages fill in.</div></div>';
   return h;
 }
