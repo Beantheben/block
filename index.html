@@ -1309,8 +1309,8 @@ function vMonth(){
   for(let d=1;d<=days;d++){
     const dt=new Date(Y,M,d), dk=keyOf(dt), ses=sessionsOn(dk), sick=sickOn(dk);
     const isT=dk===tk, future=daysAgo(dk)<0;
-    const dots=ses.slice(0,3).map(e=>'<span style="width:5px;height:5px;border-radius:50%;background:'+TY(e.type).color+';display:inline-block"></span>').join(" ")+
-      (sick?(dots?" ":"")+'<span style="width:5px;height:5px;border-radius:50%;background:var(--warn);display:inline-block"></span>':"");
+    let dots=ses.slice(0,3).map(e=>'<span style="width:5px;height:5px;border-radius:50%;background:'+TY(e.type).color+';display:inline-block"></span>').join(" ");
+    if(sick) dots+=(dots?" ":"")+'<span style="width:5px;height:5px;border-radius:50%;background:var(--warn);display:inline-block"></span>';
     h+='<button class="day" '+(future?'disabled':'onclick="openPicker(\''+dk+'\')"')+
        ' style="background:'+((ses.length||sick)?"var(--panel2)":"transparent")+
        ';border-color:'+(isT?"var(--text)":(sick?"var(--warn)":(ses.length?"var(--line)":"transparent")))+
@@ -1348,7 +1348,7 @@ function vPicker(){
   let h='<div class="sheetbg" onclick="closePicker()"><div class="sheet" onclick="event.stopPropagation()">'+
     '<div style="display:flex;justify-content:space-between;align-items:center">'+
     '<h2>'+picker+'</h2><button onclick="closePicker()" style="font-family:var(--mono);font-size:13px;color:var(--dim)">close</button></div>'+
-    '<div class="note" style="margin:6px 0 16px">'+(ses.length?"Logged that day \u2014 tap to change, \u00d7 to remove.":"Nothing logged. Add what you did.")+'</div>';
+    '<div class="note" style="margin:6px 0 16px">'+(ses.length?"Logged that day \u2014 tap to change, \u00d7 to remove.":(sick?"Marked sick. Nothing else logged that day.":"Nothing logged. Add what you did."))+'</div>';
   h+='<button class="toggle '+(sick?"on":"")+'" onclick="toggleSick(\''+picker+'\')" style="'+(sick?"border-color:var(--warn);color:var(--warn)":"")+'">'+
     (sick?"\u2713 ":"")+'Sick that day</button>';
   ses.forEach(function(e){
@@ -1776,7 +1776,7 @@ function vStats(){
       extra+'</div>';
   }
 
-  if(!S.log.length) h+='<div class="note" style="text-align:center;margin:32px 0">Log a few sessions and the numbers show up here.</div>';
+  if(!S.log.length&&!sickKeys().length) h+='<div class="note" style="text-align:center;margin:32px 0">Log a few sessions and the numbers show up here.</div>';
   else if(!timedAll) h+='<div class="card" style="border-color:var(--mark)"><div class="note" style="color:var(--mark)">'+
     'No durations logged yet. Enter your Garmin time when you log a session and the averages fill in.</div></div>';
   return h;
