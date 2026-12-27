@@ -1100,19 +1100,18 @@ function lineChart(points, color){
   if(vals.length<2) return '<div class="note">Log at least two days to draw this line.</div>';
   const ys=vals.map(function(p){return p.v;});
   let min=Math.min.apply(null,ys), max=Math.max.apply(null,ys);
-  if(max-min<1){min-=1;max+=1;}
+  if(max-min<1){min-=0.4;max+=0.4;}
   const span=max-min;
-  const coords=points.map(function(p,i){
-    if(p.v==null) return null;
-    const x=pad+(points.length===1?0:i*(w-pad*2)/(points.length-1));
+  const coords=vals.map(function(p,i){
+    const x=pad+(vals.length===1?0:i*(w-pad*2)/(vals.length-1));
     const y=pad+(1-(p.v-min)/span)*(h-pad*2-10);
     return x.toFixed(1)+","+y.toFixed(1);
-  }).filter(Boolean);
+  });
   return '<svg class="hlchart" viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none" aria-hidden="true">'+
     '<polyline fill="none" stroke="'+(color||"#E8C547")+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="'+coords.join(" ")+'"/>'+
     '</svg>'+
     '<div class="note" style="display:flex;justify-content:space-between;font-family:var(--mono);margin-top:4px">'+
-    '<span>'+min.toFixed(1)+'</span><span>'+points[0].dk.slice(5)+' \u2192 '+points[points.length-1].dk.slice(5)+'</span><span>'+max.toFixed(1)+'</span></div>';
+    '<span>'+min.toFixed(1)+'</span><span>'+vals[0].dk.slice(5)+' \u2192 '+vals[vals.length-1].dk.slice(5)+'</span><span>'+max.toFixed(1)+'</span></div>';
 }
 function barChart(points, target){
   const w=320,h=150,pad=18;
@@ -1168,7 +1167,7 @@ function hlDash(){
   LAB_PRESETS.forEach(function(name){
     const lab=latestLab(name);
     const st=lab?labStatus(lab):"";
-    h+=kpiCard(name, lab?(lab.value+(lab.unit?" "+lab.unit:"")):null, lab?(lab.date+(st?" \u00b7 "+st:"")):"not logged", lab?statusColor(st):"var(--text)");
+    h+=kpiCard(name, lab?(lab.value+(lab.unit?" "+lab.unit:"")):null, lab?(lab.date+(st?" \u00b7 "+st:"")):"not logged", lab?(st?statusColor(st):"var(--text)"):"var(--text)");
   });
   h+='</div>';
   const extraLabs=H.labs.filter(function(r){return LAB_PRESETS.map(function(n){return n.toLowerCase();}).indexOf(String(r.name||"").toLowerCase())<0;});
@@ -1319,11 +1318,13 @@ function toggleCheck(id){
   save(); render();
 }
 function delCheck(id){
-  health().checklist=health().checklist.filter(function(item){return item.id!==id;});
+  const H=health();
+  H.checklist=H.checklist.filter(function(item){return item.id!==id;});
   save(); render();
 }
 function delHealth(kind,id){
-  health()[kind]=health()[kind].filter(function(r){return r.id!==id;});
+  const H=health();
+  H[kind]=H[kind].filter(function(r){return r.id!==id;});
   save(); render();
 }
 function delDaily(dk){
@@ -1397,12 +1398,12 @@ function hlSheet(){
       '<input class="inp" type="date" value="'+esc(hlDraft.date||todayKey())+'" onchange="setHlDraft(\'date\',this.value)">';
     if(k==="vitals"){
       h+='<div class="grid2">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="systolic" oninput="setHlDraft(\'sys\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="diastolic" oninput="setHlDraft(\'dia\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="resting HR" oninput="setHlDraft(\'rhr\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="SpO2 %" oninput="setHlDraft(\'spo2\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="resp. rate" oninput="setHlDraft(\'resp\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="temp" oninput="setHlDraft(\'temp\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="systolic" value="'+esc(hlDraft.sys||"")+'" oninput="setHlDraft(\'sys\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="diastolic" value="'+esc(hlDraft.dia||"")+'" oninput="setHlDraft(\'dia\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="resting HR" value="'+esc(hlDraft.rhr||"")+'" oninput="setHlDraft(\'rhr\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="SpO2 %" value="'+esc(hlDraft.spo2||"")+'" oninput="setHlDraft(\'spo2\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="resp. rate" value="'+esc(hlDraft.resp||"")+'" oninput="setHlDraft(\'resp\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="temp" value="'+esc(hlDraft.temp||"")+'" oninput="setHlDraft(\'temp\',this.value)">'+
         '</div>';
     }else if(k==="labs"){
       h+='<input class="inp" placeholder="marker name, e.g. Vitamin D" value="'+esc(hlDraft.name||"")+'" oninput="setHlDraft(\'name\',this.value)">'+
@@ -1410,28 +1411,28 @@ function hlSheet(){
           return '<button onclick="setHlDraft(\'name\',\''+n+'\');render()">'+n+'</button>';
         }).join("")+'</div>'+
         '<div class="grid2">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="value" oninput="setHlDraft(\'value\',this.value)">'+
-        '<input class="inp" placeholder="unit" oninput="setHlDraft(\'unit\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="ref low" oninput="setHlDraft(\'refLow\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="ref high" oninput="setHlDraft(\'refHigh\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="value" value="'+esc(hlDraft.value||"")+'" oninput="setHlDraft(\'value\',this.value)">'+
+        '<input class="inp" placeholder="unit" value="'+esc(hlDraft.unit||"")+'" oninput="setHlDraft(\'unit\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="ref low" value="'+esc(hlDraft.refLow||"")+'" oninput="setHlDraft(\'refLow\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="ref high" value="'+esc(hlDraft.refHigh||"")+'" oninput="setHlDraft(\'refHigh\',this.value)">'+
         '</div>'+
-        '<input class="inp" placeholder="reference range text (optional)" oninput="setHlDraft(\'refText\',this.value)">'+
-        '<input class="inp" placeholder="status: low / normal / high (optional)" oninput="setHlDraft(\'status\',this.value)">';
+        '<input class="inp" placeholder="reference range text (optional)" value="'+esc(hlDraft.refText||"")+'" oninput="setHlDraft(\'refText\',this.value)">'+
+        '<input class="inp" placeholder="status: low / normal / high (optional)" value="'+esc(hlDraft.status||"")+'" oninput="setHlDraft(\'status\',this.value)">';
     }else if(k==="daily"){
       h+='<div class="grid2">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="sleep hours" oninput="setHlDraft(\'sleep\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="deep sleep hours" oninput="setHlDraft(\'deep\',this.value)">'+
-        '<input class="inp" type="number" inputmode="numeric" placeholder="steps" oninput="setHlDraft(\'steps\',this.value)">'+
-        '<input class="inp" type="number" inputmode="decimal" placeholder="VO2 max" oninput="setHlDraft(\'vo2\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="sleep hours" value="'+esc(hlDraft.sleep||"")+'" oninput="setHlDraft(\'sleep\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="deep sleep hours" value="'+esc(hlDraft.deep||"")+'" oninput="setHlDraft(\'deep\',this.value)">'+
+        '<input class="inp" type="number" inputmode="numeric" placeholder="steps" value="'+esc(hlDraft.steps||"")+'" oninput="setHlDraft(\'steps\',this.value)">'+
+        '<input class="inp" type="number" inputmode="decimal" placeholder="VO2 max" value="'+esc(hlDraft.vo2||"")+'" oninput="setHlDraft(\'vo2\',this.value)">'+
         '</div>';
     }else{
-      h+='<input class="inp" placeholder="metric name" oninput="setHlDraft(\'name\',this.value)">'+
+      h+='<input class="inp" placeholder="metric name" value="'+esc(hlDraft.name||"")+'" oninput="setHlDraft(\'name\',this.value)">'+
         '<div class="grid2">'+
-        '<input class="inp" placeholder="value" oninput="setHlDraft(\'value\',this.value)">'+
-        '<input class="inp" placeholder="unit" oninput="setHlDraft(\'unit\',this.value)">'+
+        '<input class="inp" placeholder="value" value="'+esc(hlDraft.value||"")+'" oninput="setHlDraft(\'value\',this.value)">'+
+        '<input class="inp" placeholder="unit" value="'+esc(hlDraft.unit||"")+'" oninput="setHlDraft(\'unit\',this.value)">'+
         '</div>';
     }
-    h+='<input class="inp" placeholder="note (optional)" oninput="setHlDraft(\'note\',this.value)">'+
+    h+='<input class="inp" placeholder="note (optional)" value="'+esc(hlDraft.note||"")+'" oninput="setHlDraft(\'note\',this.value)">'+
       '<button class="primary" onclick="saveHlLog()">Save</button>';
   }
   return h+'<div style="height:12px"></div></div></div>';
